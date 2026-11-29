@@ -274,18 +274,18 @@
             <option value="boxset">Boxset</option>
           </select>
         </label>
-        <label class="admin-volume-only">Giá (VNĐ)<input name="price" type="number" min="1" step="1" required /></label>
-        <label class="admin-volume-only">Phiên bản
-          <select name="edition" required>
+        <label class="admin-volume-only" hidden>Giá (VNĐ)<input name="price" type="number" min="1" step="1" required disabled /></label>
+        <label class="admin-volume-only" hidden>Phiên bản
+          <select name="edition" required disabled>
             <option value="regular">Bản thường</option>
             <option value="special">Bản đặc biệt</option>
             <option value="limited">Bản giới hạn</option>
             <option value="boxset special">Boxset đặc biệt</option>
           </select>
         </label>
-        <label class="admin-form-wide admin-volume-only">Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" /></label>
+        <label class="admin-form-wide admin-volume-only" hidden>Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" disabled /></label>
         <label class="admin-form-wide admin-series-shared">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
-        <label class="admin-stock-toggle admin-volume-only"><input name="in_stock" type="checkbox" checked /> Còn hàng</label>
+        <label class="admin-stock-toggle admin-volume-only" hidden><input name="in_stock" type="checkbox" checked disabled /> Còn hàng</label>
         <div class="admin-form-actions">
           <button class="place-order-btn" type="submit">Thêm truyện mới</button>
           <button id="cancel-book-edit-btn" class="clear-cart-btn" type="button" hidden>Hủy chỉnh sửa</button>
