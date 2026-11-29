@@ -78,12 +78,14 @@ body {
 
 .featured-carousel {
   position: relative;
-  margin: 28px 0 0;
+  width: min(1600px, calc(100vw - 40px));
+  margin: 28px 0 0 50%;
   overflow: hidden;
   border-radius: 18px;
   background: #1e3a8a;
   color: #fff;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  transform: translateX(-50%);
 }
 
 .featured-carousel-status {
@@ -120,10 +122,10 @@ body {
   isolation: isolate;
   display: grid;
   flex: 0 0 100%;
-  grid-template-columns: minmax(0, 1fr) 160px;
+  grid-template-columns: minmax(0, 1fr) 190px;
   align-items: center;
   gap: 36px;
-  min-height: 270px;
+  min-height: 320px;
   padding: 38px 80px 54px;
 }
 
@@ -219,7 +221,7 @@ body {
 .featured-artwork--image {
   display: grid;
   width: fit-content;
-  max-width: 160px;
+  max-width: 190px;
   min-height: 0;
   justify-self: center;
   place-items: center;
@@ -235,16 +237,9 @@ body {
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 160px;
+  max-height: 180px;
   border-radius: 9px;
   object-fit: contain;
-}
-
-.featured-artwork--portrait-crop img {
-  width: 104px;
-  height: 160px;
-  max-height: 160px;
-  object-fit: cover;
 }
 
 .featured-description {
@@ -1832,11 +1827,6 @@ body {
 
   .featured-artwork--image img {
     max-height: 120px;
-  }
-
-  .featured-artwork--portrait-crop img {
-    width: 78px;
-    height: 120px;
   }
 
   .admin-banner-section {

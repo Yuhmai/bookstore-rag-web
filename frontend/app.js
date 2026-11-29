@@ -471,7 +471,6 @@ function openFeaturedBannerDestination(banner, destination, trigger) {
 
 function showFeaturedArtworkPlaceholder(artwork, titleText) {
   artwork.classList.remove("featured-artwork--image");
-  artwork.classList.remove("featured-artwork--portrait-crop");
   artwork.style.removeProperty("--featured-artwork-gutter");
   const artworkLabel = document.createElement("span");
   artworkLabel.textContent = "YUHMAI BOOKSTORE";
@@ -568,10 +567,6 @@ function renderFeaturedCarousel() {
         image.loading = "lazy";
         image.decoding = "async";
         image.addEventListener("load", () => {
-          const imageAspectRatio = image.naturalWidth / image.naturalHeight;
-          if (artworkType === "latest_volume" && imageAspectRatio >= 0.9 && imageAspectRatio <= 1.1) {
-            artwork.classList.add("featured-artwork--portrait-crop");
-          }
           const shortestSide = Math.min(image.offsetWidth, image.offsetHeight);
           const gutter = Math.max(4, Math.min(10, Math.round(shortestSide * 0.06)));
           artwork.style.setProperty("--featured-artwork-gutter", `${gutter}px`);
