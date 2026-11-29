@@ -25,6 +25,7 @@ const featuredTrack = document.getElementById("featured-track");
 const featuredPagination = document.getElementById("featured-pagination");
 const featuredPreviousButton = document.getElementById("featured-previous");
 const featuredNextButton = document.getElementById("featured-next");
+const featuredCarouselStatus = document.getElementById("featured-carousel-status");
 let bookCards = Array.from(bookGrid.querySelectorAll(".book-card"));
 const resultsCount = document.getElementById("results-count");
 const noResults = document.getElementById("no-results");
@@ -66,6 +67,19 @@ const adminBackdrop = document.getElementById("admin-backdrop");
 const adminCloseBtn = document.getElementById("admin-close-btn");
 const adminStatus = document.getElementById("admin-status");
 const adminToast = document.getElementById("admin-toast");
+const adminBannerStatus = document.getElementById("admin-banner-status");
+const adminBannerList = document.getElementById("admin-banner-list");
+const adminBannerForm = document.getElementById("admin-banner-form");
+const adminAddBannerButton = document.getElementById("admin-add-banner-btn");
+const adminBannerCancelButton = document.getElementById("admin-banner-cancel-btn");
+const adminBannerImageInput = document.getElementById("admin-banner-image-input");
+const adminBannerImageStatus = document.getElementById("admin-banner-image-status");
+const adminBannerImagePreview = document.getElementById("admin-banner-image-preview");
+const adminBannerDestinationType = adminBannerForm.elements.namedItem("destination_type");
+const adminBannerDestinationId = adminBannerForm.elements.namedItem("destination_id");
+const adminBannerDestinationIdLabel = document.getElementById("admin-banner-destination-id-label");
+const adminBannerDestinationUrlLabel = document.getElementById("admin-banner-destination-url-label");
+const adminBannerDestinationUrl = adminBannerForm.elements.namedItem("destination_url");
 const bookAdminForm = document.getElementById("book-admin-form");
 const bookAdminFormTitle = document.getElementById("book-admin-form-title");
 const adminBookList = document.getElementById("admin-book-list");
@@ -91,6 +105,12 @@ let adminToastDismissTimer = null;
 let adminToastHideTimer = null;
 let adminBookFormMode = "new-story";
 let adminBookFormSeriesId = "";
+let selectedBannerImage = null;
+let currentBannerImageUrl = "";
+let bannerImagePreviewObjectUrl = "";
+let bannerImageValidationError = "";
+let adminBanners = [];
+let homepageBanners = null;
 let selectedBookImage = null;
 let currentBookImageUrl = "";
 let bookImagePreviewObjectUrl = "";
@@ -104,6 +124,7 @@ const maxBookImageSize = 5 * 1024 * 1024;
 
 let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
+  seriesId: card.dataset.seriesId || "",
   title: card.querySelector("h3").textContent.trim(),
   author: card.querySelector(".author").textContent.trim().replace(/^Tác giả:\s*/, ""),
   publisher: card.querySelector(".badge")?.textContent.trim() || "",
@@ -131,6 +152,7 @@ const supabaseClient = window.supabase && supabaseConfig
   : null;
 let catalogRows = [];
 let catalogGroups = [];
+let featuredSlides = [];
 let adminCatalogRows = [];
 let adminSeriesRows = [];
 const expandedAdminSeries = new Set();
@@ -142,7 +164,7 @@ const adminBookCategoryLabels = new Map([
 ]);
 const viewedBooksStorageKey = "bookstore-viewed-books";
 const maxViewedBooks = 8;
-let viewedBookKeys = loadViewedBookKeys();
+let viewedBookIds = loadViewedBookIds();
 let currentFeaturedSlide = 0;
 let featuredCarouselTimer = null;
 let lastBookCardTrigger = null;
@@ -196,6 +218,22 @@ function getEditionLabel(book) {
   return labels.join(" · ");
 }
 
+function getSortedGroupVolumes(group) {
+  return [...group.books].sort((a, b) => {
+    const volumeA = getVolumeNumber(a.title);
+    const volumeB = getVolumeNumber(b.title);
+    if (volumeA !== null && volumeB !== null && volumeA !== volumeB) return volumeA - volumeB;
+    if (volumeA !== null && volumeB === null) return -1;
+    if (volumeA === null && volumeB !== null) return 1;
+    return getEditionLabel(a).localeCompare(getEditionLabel(b), "vi");
+  });
+}
+
+function getDefaultGroupVolume(group) {
+  const volumes = getSortedGroupVolumes(group);
+  return volumes.find((book) => book.inStock) || volumes[0] || null;
+}
+
 function groupBooksBySeries(bookList) {
   const groups = new Map();
   bookList.forEach((book) => {
@@ -204,6 +242,7 @@ function groupBooksBySeries(bookList) {
     if (!groups.has(key)) {
       groups.set(key, {
         key,
+        id: book.seriesId || key,
         title,
         author: book.author,
         publisher: book.publisher,
@@ -257,44 +296,67 @@ function buildBookCard(group, volume = null) {
   return card;
 }
 
-function loadViewedBookKeys() {
+function loadViewedBookIds() {
   try {
     const savedKeys = JSON.parse(localStorage.getItem(viewedBooksStorageKey) || "[]");
     if (!Array.isArray(savedKeys) || !savedKeys.every((key) => typeof key === "string")) {
-      throw new TypeError("Dữ liệu lịch sử truyện đã xem không hợp lệ");
+      throw new TypeError("Dữ liệu lịch sử tập truyện đã xem không hợp lệ");
     }
     return [...new Set(savedKeys)].slice(0, maxViewedBooks);
   } catch (error) {
-    console.error("Không thể đọc lịch sử truyện đã xem:", error);
+    console.error("Không thể đọc lịch sử tập truyện đã xem:", error);
     return [];
   }
 }
 
 function renderViewedBooks() {
-  const viewedGroups = viewedBookKeys
-    .map((key) => catalogGroups.find((group) => group.key === key))
-    .filter(Boolean);
-  viewedBooksSection.hidden = viewedGroups.length === 0;
-  viewedBooksGrid.replaceChildren(...viewedGroups.map((group) => buildBookCard(group)));
+  const groupsByKey = new Map(catalogGroups.map((group) => [group.key, group]));
+  const viewedVolumes = viewedBookIds.map((id) => {
+    const book = booksById.get(id);
+    if (book) return book;
+    const legacyGroup = groupsByKey.get(id);
+    return legacyGroup ? getDefaultGroupVolume(legacyGroup) : null;
+  }).filter(Boolean);
+  const resolvedIds = [...new Set(viewedVolumes.map((book) => book.id))].slice(0, maxViewedBooks);
+  if (resolvedIds.some((id, index) => id !== viewedBookIds[index])
+    || resolvedIds.length !== viewedBookIds.length) {
+    viewedBookIds = resolvedIds;
+    saveViewedBookIds();
+  }
+
+  const groupsByBookId = new Map(catalogGroups.flatMap((group) =>
+    group.books.map((book) => [book.id, group])
+  ));
+  viewedBooksSection.hidden = viewedVolumes.length === 0;
+  viewedBooksGrid.replaceChildren(...viewedVolumes.slice(0, maxViewedBooks).map((book) =>
+    buildBookCard(groupsByBookId.get(book.id), book)
+  ));
 }
 
-function recordViewedBook(group) {
-  viewedBookKeys = [
-    group.key,
-    ...viewedBookKeys.filter((key) => key !== group.key)
-  ].slice(0, maxViewedBooks);
+function saveViewedBookIds() {
   try {
-    localStorage.setItem(viewedBooksStorageKey, JSON.stringify(viewedBookKeys));
+    localStorage.setItem(viewedBooksStorageKey, JSON.stringify(viewedBookIds));
   } catch (error) {
-    console.error("Không thể lưu lịch sử truyện đã xem:", error);
+    console.error("Không thể lưu lịch sử tập truyện đã xem:", error);
   }
+}
+
+function recordViewedBook(book) {
+  const nextViewedBookIds = [
+    book.id,
+    ...viewedBookIds.filter((id) => id !== book.id)
+  ].slice(0, maxViewedBooks);
+  if (nextViewedBookIds.every((id, index) => id === viewedBookIds[index])
+    && nextViewedBookIds.length === viewedBookIds.length) return;
+  viewedBookIds = nextViewedBookIds;
+  saveViewedBookIds();
   renderViewedBooks();
 }
 
 function showFeaturedSlide(index) {
-  if (catalogGroups.length === 0) return;
+  if (featuredSlides.length === 0) return;
 
-  currentFeaturedSlide = (index + catalogGroups.length) % catalogGroups.length;
+  currentFeaturedSlide = (index + featuredSlides.length) % featuredSlides.length;
   featuredTrack.style.transform = `translateX(-${currentFeaturedSlide * 100}%)`;
   Array.from(featuredTrack.children).forEach((slide, slideIndex) => {
     const isActive = slideIndex === currentFeaturedSlide;
@@ -317,7 +379,7 @@ function stopFeaturedCarousel() {
 function startFeaturedCarousel() {
   stopFeaturedCarousel();
   if (
-    catalogGroups.length < 2
+    featuredSlides.length < 2
     || homePage.hidden
     || document.hidden
     || !bookDetailsBackdrop.hidden
@@ -330,55 +392,133 @@ function startFeaturedCarousel() {
   }, 5000);
 }
 
+function getFeaturedBannerDestination(banner) {
+  if (banner.fallbackGroup) return { group: banner.fallbackGroup, book: null };
+  if (banner.destination_type === "series") {
+    return {
+      group: catalogGroups.find((group) => group.id === banner.destination_id) || null,
+      book: null
+    };
+  }
+  if (banner.destination_type === "book") {
+    const book = booksById.get(banner.destination_id) || null;
+    return {
+      group: book
+        ? catalogGroups.find((group) => group.books.some((volume) => volume.id === book.id)) || null
+        : null,
+      book
+    };
+  }
+  return { group: null, book: null };
+}
+
+function openFeaturedBannerDestination(banner, destination, trigger) {
+  if (banner.destination_type === "url") {
+    let url;
+    try {
+      url = new URL(banner.destination_url);
+    } catch (error) {
+      console.error("Đường dẫn banner không hợp lệ:", error);
+      featuredCarouselStatus.textContent = "Đường dẫn của banner không hợp lệ.";
+      featuredCarouselStatus.hidden = false;
+      return;
+    }
+    if (!["http:", "https:"].includes(url.protocol)) {
+      featuredCarouselStatus.textContent = "Banner chỉ hỗ trợ đường dẫn HTTP hoặc HTTPS.";
+      featuredCarouselStatus.hidden = false;
+      return;
+    }
+    window.open(url.href, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (destination.group) {
+    openBookDetails(destination.group, trigger, destination.book?.id || "");
+    return;
+  }
+  featuredCarouselStatus.textContent = "Không tìm thấy truyện hoặc tập được liên kết với banner này.";
+  featuredCarouselStatus.hidden = false;
+}
+
 function renderFeaturedCarousel() {
   featuredTrack.replaceChildren();
   featuredPagination.replaceChildren();
-  featuredCarousel.hidden = catalogGroups.length === 0;
-  if (catalogGroups.length === 0) {
+  featuredSlides = homepageBanners === null
+    ? catalogGroups.map((group) => ({
+      id: group.id,
+      title: group.title,
+      description: "",
+      image_url: "",
+      button_text: "Xem chi tiết",
+      destination_type: "series",
+      destination_id: group.id,
+      destination_url: "",
+      fallbackGroup: group
+    }))
+    : homepageBanners.filter((banner) => banner.is_active);
+  featuredCarousel.hidden = featuredSlides.length === 0;
+  if (featuredSlides.length === 0) {
     stopFeaturedCarousel();
     return;
   }
 
-  catalogGroups.forEach((group, index) => {
+  featuredSlides.forEach((banner, index) => {
+    const destination = getFeaturedBannerDestination(banner);
     const slide = document.createElement("article");
     slide.className = `featured-slide featured-slide--${(index % 4) + 1}`;
     slide.setAttribute("role", "group");
     slide.setAttribute("aria-roledescription", "slide");
-    slide.setAttribute("aria-label", `${index + 1} trên ${catalogGroups.length}: ${group.title}`);
+    slide.setAttribute("aria-label", `${index + 1} trên ${featuredSlides.length}: ${banner.title}`);
 
     const copy = document.createElement("div");
     copy.className = "featured-copy";
     const title = document.createElement("h3");
-    title.textContent = group.title;
+    title.textContent = banner.title;
+    const description = document.createElement("p");
+    description.className = "featured-description";
+    description.textContent = banner.description || "";
+    description.hidden = !banner.description;
     const author = document.createElement("p");
     author.className = "featured-author";
-    author.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
+    author.textContent = `Tác giả: ${destination.group?.author || "Đang cập nhật"}`;
+    author.hidden = !destination.group;
     const publisher = document.createElement("p");
     publisher.className = "featured-publisher";
-    publisher.textContent = getPublisherDisplayName(group.publisher) || "Nhà xuất bản chưa cập nhật";
+    publisher.textContent = getPublisherDisplayName(destination.group?.publisher || "") || "Nhà xuất bản chưa cập nhật";
+    publisher.hidden = !destination.group;
     const viewButton = document.createElement("button");
     viewButton.className = "featured-cta";
     viewButton.type = "button";
-    viewButton.textContent = "Xem chi tiết";
-    viewButton.setAttribute("aria-label", `Xem chi tiết ${group.title}`);
-    viewButton.addEventListener("click", () => openBookDetails(group, viewButton));
-    copy.append(title, author, publisher, viewButton);
+    viewButton.textContent = banner.button_text || "Xem chi tiết";
+    viewButton.disabled = banner.destination_type !== "url" && !destination.group;
+    viewButton.setAttribute("aria-label", `${viewButton.textContent} ${banner.title}`);
+    viewButton.addEventListener("click", () => openFeaturedBannerDestination(banner, destination, viewButton));
+    copy.append(title, description, author, publisher, viewButton);
 
     const artwork = document.createElement("div");
     artwork.className = "featured-artwork";
     artwork.setAttribute("aria-hidden", "true");
-    const artworkLabel = document.createElement("span");
-    artworkLabel.textContent = "YUHMAI BOOKSTORE";
-    const artworkTitle = document.createElement("strong");
-    artworkTitle.textContent = group.title;
-    artwork.append(artworkLabel, artworkTitle);
+    if (banner.image_url) {
+      artwork.classList.add("featured-artwork--image");
+      const image = document.createElement("img");
+      image.src = banner.image_url;
+      image.alt = "";
+      image.loading = "lazy";
+      image.decoding = "async";
+      artwork.appendChild(image);
+    } else {
+      const artworkLabel = document.createElement("span");
+      artworkLabel.textContent = "YUHMAI BOOKSTORE";
+      const artworkTitle = document.createElement("strong");
+      artworkTitle.textContent = banner.title;
+      artwork.append(artworkLabel, artworkTitle);
+    }
     slide.append(copy, artwork);
     featuredTrack.appendChild(slide);
 
     const dot = document.createElement("button");
     dot.className = "featured-dot";
     dot.type = "button";
-    dot.setAttribute("aria-label", `Hiển thị sách ${index + 1}: ${group.title}`);
+    dot.setAttribute("aria-label", `Hiển thị banner ${index + 1}: ${banner.title}`);
     dot.addEventListener("click", () => {
       showFeaturedSlide(index);
       startFeaturedCarousel();
@@ -386,9 +526,9 @@ function renderFeaturedCarousel() {
     featuredPagination.appendChild(dot);
   });
 
-  featuredPreviousButton.hidden = catalogGroups.length < 2;
-  featuredNextButton.hidden = catalogGroups.length < 2;
-  currentFeaturedSlide = Math.min(currentFeaturedSlide, catalogGroups.length - 1);
+  featuredPreviousButton.hidden = featuredSlides.length < 2;
+  featuredNextButton.hidden = featuredSlides.length < 2;
+  currentFeaturedSlide = Math.min(currentFeaturedSlide, featuredSlides.length - 1);
   showFeaturedSlide(currentFeaturedSlide);
   startFeaturedCarousel();
 }
@@ -421,6 +561,7 @@ function renderCatalogRows(rows) {
   catalogRows = rows;
   books = rows.map((row, index) => ({
     id: row.id,
+    seriesId: row.series_id || "",
     title: row.title,
     author: row.author || "",
     publisher: getPublisherDisplayName(row.publisher || ""),
@@ -450,12 +591,33 @@ function renderCatalogRows(rows) {
 async function loadCatalogFromSupabase() {
   const { data, error } = await supabaseClient
     .from("book_catalog")
-    .select("id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
+    .select("id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
     .eq("is_active", true)
     .order("title");
   if (error) throw error;
   renderCatalogRows(data);
   catalogStatus.textContent = "";
+  try {
+    await loadHomepageBanners();
+  } catch (bannerError) {
+    console.error("Không thể tải banner trang chủ:", bannerError);
+    featuredCarouselStatus.textContent = "Không tải được banner đã lưu. Hãy kiểm tra schema Supabase.";
+    featuredCarouselStatus.hidden = false;
+  }
+}
+
+async function loadHomepageBanners() {
+  const { data, error } = await supabaseClient
+    .from("homepage_banners")
+    .select("id, title, description, image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active")
+    .eq("is_active", true)
+    .order("sort_order")
+    .order("created_at");
+  if (error) throw error;
+  homepageBanners = data || [];
+  featuredCarouselStatus.hidden = true;
+  featuredCarouselStatus.textContent = "";
+  renderFeaturedCarousel();
 }
 
 chatToggleBtn.addEventListener("click", () => {
@@ -644,21 +806,13 @@ function updateBookDetails() {
 
 function openBookDetails(group, trigger = null, selectedBookId = "") {
   stopFeaturedCarousel();
-  recordViewedBook(group);
   const card = bookCards[catalogGroups.indexOf(group)];
   lastBookCardTrigger = trigger || card?.querySelector(".book-open-btn") || null;
   bookDetailsTitle.textContent = group.title;
   bookDetailsAuthor.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
   bookVariantSelect.replaceChildren();
 
-  const variants = [...group.books].sort((a, b) => {
-    const volumeA = getVolumeNumber(a.title);
-    const volumeB = getVolumeNumber(b.title);
-    if (volumeA !== null && volumeB !== null && volumeA !== volumeB) return volumeA - volumeB;
-    if (volumeA !== null && volumeB === null) return -1;
-    if (volumeA === null && volumeB !== null) return 1;
-    return getEditionLabel(a).localeCompare(getEditionLabel(b), "vi");
-  });
+  const variants = getSortedGroupVolumes(group);
   variants.forEach((book) => {
     const option = document.createElement("option");
     const stockLabel = book.inStock ? "" : " — Hết hàng";
@@ -672,6 +826,8 @@ function openBookDetails(group, trigger = null, selectedBookId = "") {
     || (firstInStock || variants[0])?.id
     || "";
   updateBookDetails();
+  const selectedBook = booksById.get(bookVariantSelect.value);
+  if (selectedBook) recordViewedBook(selectedBook);
   bookDetailsBackdrop.hidden = false;
   bookDetailsCloseBtn.focus();
 }
@@ -681,7 +837,10 @@ function closeBookDetails() {
   if (lastBookCardTrigger?.classList.contains("featured-cta")) {
     featuredCarousel.focus({ preventScroll: true });
   } else {
-    lastBookCardTrigger?.focus();
+    const historyTrigger = Array.from(viewedBooksGrid.querySelectorAll(".book-card"))
+      .find((card) => card.dataset.bookId === bookVariantSelect.value)
+      ?.querySelector(".book-open-btn");
+    (lastBookCardTrigger?.isConnected ? lastBookCardTrigger : historyTrigger)?.focus();
   }
   lastBookCardTrigger = null;
   startFeaturedCarousel();
@@ -720,7 +879,11 @@ bookDetailsCloseBtn.addEventListener("click", closeBookDetails);
 bookDetailsBackdrop.addEventListener("click", (event) => {
   if (event.target === bookDetailsBackdrop) closeBookDetails();
 });
-bookVariantSelect.addEventListener("change", updateBookDetails);
+bookVariantSelect.addEventListener("change", () => {
+  updateBookDetails();
+  const selectedBook = booksById.get(bookVariantSelect.value);
+  if (selectedBook) recordViewedBook(selectedBook);
+});
 bookDetailsAddBtn.addEventListener("click", () => {
   addBookToCart(booksById.get(bookVariantSelect.value));
 });
@@ -1227,6 +1390,367 @@ function getBookCoverStoragePath(imageUrl) {
   }
 }
 
+function setAdminBannerStatus(message, isError = false) {
+  adminBannerStatus.textContent = message;
+  adminBannerStatus.classList.toggle("error", isError);
+}
+
+function setAdminBannerImagePreview(imageUrl, isObjectUrl = false) {
+  if (bannerImagePreviewObjectUrl) URL.revokeObjectURL(bannerImagePreviewObjectUrl);
+  bannerImagePreviewObjectUrl = isObjectUrl ? imageUrl : "";
+  adminBannerImagePreview.hidden = !imageUrl;
+  if (imageUrl) adminBannerImagePreview.src = imageUrl;
+  else adminBannerImagePreview.removeAttribute("src");
+}
+
+function updateAdminBannerDestinationControls() {
+  const isUrl = adminBannerDestinationType.value === "url";
+  adminBannerDestinationIdLabel.hidden = isUrl;
+  adminBannerDestinationId.disabled = isUrl;
+  adminBannerDestinationId.required = !isUrl;
+  adminBannerDestinationUrlLabel.hidden = !isUrl;
+  adminBannerDestinationUrl.disabled = !isUrl;
+  adminBannerDestinationUrl.required = isUrl;
+}
+
+function populateAdminBannerDestinations(selectedId = "") {
+  const destinationType = adminBannerDestinationType.value;
+  adminBannerDestinationId.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = destinationType === "series" ? "Chọn truyện" : "Chọn tập truyện";
+  adminBannerDestinationId.appendChild(placeholder);
+
+  const destinations = destinationType === "series"
+    ? adminSeriesRows.map((series) => ({
+      id: series.id,
+      title: series.title,
+      status: getAdminSeriesBooks(series.id).some((book) => book.is_active) ? "" : " (đã ẩn)"
+    }))
+    : destinationType === "book"
+      ? adminCatalogRows.map((book) => ({
+        id: book.id,
+        title: book.title,
+        status: book.is_active ? "" : " (đã ẩn)"
+      }))
+      : [];
+  destinations.forEach((destination) => {
+    const option = document.createElement("option");
+    option.value = destination.id;
+    option.textContent = `${destination.title}${destination.status}`;
+    adminBannerDestinationId.appendChild(option);
+  });
+  adminBannerDestinationId.value = selectedId;
+}
+
+function resetAdminBannerForm() {
+  adminBannerForm.reset();
+  adminBannerForm.hidden = true;
+  selectedBannerImage = null;
+  currentBannerImageUrl = "";
+  bannerImageValidationError = "";
+  adminBannerImageInput.value = "";
+  adminBannerImageStatus.textContent = "Chưa chọn ảnh.";
+  setAdminBannerImagePreview("");
+  populateAdminBannerDestinations();
+  updateAdminBannerDestinationControls();
+  setAdminBannerStatus("");
+}
+
+function startAddingAdminBanner() {
+  resetAdminBannerForm();
+  adminBannerForm.hidden = false;
+  const nextOrder = adminBanners.length === 0
+    ? 0
+    : Math.max(...adminBanners.map((banner) => Number(banner.sort_order) || 0)) + 1;
+  adminBannerForm.elements.namedItem("sort_order").value = String(nextOrder);
+  adminBannerForm.scrollIntoView({ behavior: "smooth", block: "start" });
+  adminBannerForm.elements.namedItem("title").focus();
+}
+
+function startEditingAdminBanner(banner) {
+  resetAdminBannerForm();
+  adminBannerForm.hidden = false;
+  adminBannerForm.elements.namedItem("id").value = banner.id;
+  adminBannerForm.elements.namedItem("title").value = banner.title;
+  adminBannerForm.elements.namedItem("description").value = banner.description || "";
+  adminBannerForm.elements.namedItem("button_text").value = banner.button_text || "Xem chi tiết";
+  adminBannerForm.elements.namedItem("sort_order").value = String(banner.sort_order);
+  adminBannerForm.elements.namedItem("is_active").checked = banner.is_active;
+  adminBannerForm.elements.namedItem("destination_type").value = banner.destination_type;
+  populateAdminBannerDestinations(banner.destination_id);
+  adminBannerDestinationUrl.value = banner.destination_url || "";
+  currentBannerImageUrl = banner.image_url || "";
+  adminBannerImageStatus.textContent = currentBannerImageUrl ? "Đang dùng ảnh banner hiện tại." : "Chưa có ảnh banner.";
+  setAdminBannerImagePreview(currentBannerImageUrl);
+  updateAdminBannerDestinationControls();
+  setAdminBannerStatus("");
+  adminBannerForm.scrollIntoView({ behavior: "smooth", block: "start" });
+  adminBannerForm.elements.namedItem("title").focus();
+}
+
+function handleAdminBannerImageChange() {
+  const file = adminBannerImageInput.files[0];
+  if (!file) return;
+  if (!bookImageExtensions.has(file.type)) {
+    adminBannerImageInput.value = "";
+    selectedBannerImage = null;
+    bannerImageValidationError = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
+    adminBannerImageStatus.textContent = bannerImageValidationError;
+    setAdminBannerImagePreview(currentBannerImageUrl);
+    return;
+  }
+  if (file.size === 0 || file.size > maxBookImageSize) {
+    adminBannerImageInput.value = "";
+    selectedBannerImage = null;
+    bannerImageValidationError = "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
+    adminBannerImageStatus.textContent = bannerImageValidationError;
+    setAdminBannerImagePreview(currentBannerImageUrl);
+    return;
+  }
+  selectedBannerImage = file;
+  bannerImageValidationError = "";
+  adminBannerImageStatus.textContent = `Đã chọn ảnh: ${file.name}`;
+  setAdminBannerImagePreview(URL.createObjectURL(file), true);
+}
+
+async function uploadBannerImage(file) {
+  const extension = bookImageExtensions.get(file.type);
+  if (!extension || file.size === 0 || file.size > maxBookImageSize) {
+    throw new Error("Ảnh banner không hợp lệ hoặc dung lượng vượt quá 5 MB.");
+  }
+  const path = `banners/${createStorageObjectId()}.${extension}`;
+  const storage = supabaseClient.storage.from("book-covers");
+  const { error } = await storage.upload(path, file, {
+    cacheControl: "0",
+    contentType: file.type,
+    upsert: false
+  });
+  if (error) throw error;
+  const { data } = storage.getPublicUrl(path);
+  return { path, url: data.publicUrl };
+}
+
+async function removeBannerImage(imageUrl) {
+  const path = getBookCoverStoragePath(imageUrl);
+  if (!path) return;
+  const { error } = await supabaseClient.storage.from("book-covers").remove([path]);
+  if (error) throw error;
+}
+
+function renderAdminBannerList() {
+  adminBannerList.replaceChildren();
+  const orderedBanners = [...adminBanners].sort((a, b) =>
+    Number(a.sort_order) - Number(b.sort_order)
+    || a.title.localeCompare(b.title, "vi")
+  );
+  if (orderedBanners.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-cart";
+    empty.textContent = "Chưa có banner. Chọn “Thêm banner” để tạo banner đầu tiên.";
+    adminBannerList.appendChild(empty);
+    return;
+  }
+
+  orderedBanners.forEach((banner) => {
+    const row = document.createElement("article");
+    row.className = "admin-banner-row";
+    if (banner.image_url) {
+      const image = document.createElement("img");
+      image.className = "admin-banner-thumbnail";
+      image.src = banner.image_url;
+      image.alt = "";
+      image.loading = "lazy";
+      row.appendChild(image);
+    } else {
+      const noImage = document.createElement("span");
+      noImage.className = "admin-banner-thumbnail admin-banner-thumbnail--empty";
+      noImage.textContent = "Chưa có ảnh";
+      row.appendChild(noImage);
+    }
+
+    const details = document.createElement("div");
+    details.className = "admin-banner-details";
+    const title = document.createElement("strong");
+    title.textContent = banner.title;
+    const status = document.createElement("p");
+    status.textContent = `Thứ tự ${banner.sort_order} · ${banner.is_active ? "Đang hiển thị" : "Đã ẩn"}`;
+    details.append(title, status);
+
+    const actions = document.createElement("div");
+    actions.className = "admin-banner-actions";
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "admin-series-action";
+    editButton.textContent = "Sửa";
+    editButton.addEventListener("click", () => startEditingAdminBanner(banner));
+    const visibilityButton = document.createElement("button");
+    visibilityButton.type = "button";
+    visibilityButton.className = "admin-series-action";
+    visibilityButton.textContent = banner.is_active ? "Ẩn" : "Hiện";
+    visibilityButton.addEventListener("click", async () => {
+      visibilityButton.disabled = true;
+      setAdminBannerStatus("Đang cập nhật trạng thái banner...");
+      try {
+        const { error } = await supabaseClient
+          .from("homepage_banners")
+          .update({ is_active: !banner.is_active, updated_at: new Date().toISOString() })
+          .eq("id", banner.id);
+        if (error) throw error;
+        await refreshAdminBanners();
+        setAdminBannerStatus("");
+        showAdminToast(banner.is_active ? "Đã ẩn banner." : "Đã hiển thị banner.");
+      } catch (error) {
+        console.error("Không thể cập nhật banner:", error);
+        setAdminBannerStatus(`Không thể cập nhật banner: ${error.message}`, true);
+        visibilityButton.disabled = false;
+      }
+    });
+    actions.append(editButton, visibilityButton);
+    row.append(details, actions);
+    adminBannerList.appendChild(row);
+  });
+}
+
+async function refreshAdminBanners() {
+  const { data, error } = await supabaseClient
+    .from("homepage_banners")
+    .select("id, title, description, image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active, created_at")
+    .order("sort_order")
+    .order("created_at");
+  if (error) throw error;
+  adminBanners = data || [];
+  homepageBanners = adminBanners.filter((banner) => banner.is_active);
+  renderAdminBannerList();
+  populateAdminBannerDestinations(adminBannerDestinationId.value);
+  updateAdminBannerDestinationControls();
+  featuredCarouselStatus.hidden = true;
+  featuredCarouselStatus.textContent = "";
+  renderFeaturedCarousel();
+}
+
+async function submitAdminBanner(event) {
+  event.preventDefault();
+  if (!supabaseClient || !currentUser || currentUserIsAdmin !== true) {
+    setAdminBannerStatus("Bạn cần đăng nhập bằng tài khoản admin để quản lý banner.", true);
+    return;
+  }
+  if (bannerImageValidationError) {
+    setAdminBannerStatus(bannerImageValidationError, true);
+    return;
+  }
+
+  const formData = new FormData(adminBannerForm);
+  const existingId = String(formData.get("id") || "");
+  const destinationType = String(formData.get("destination_type") || "");
+  const destinationId = String(formData.get("destination_id") || "");
+  const destinationUrl = String(formData.get("destination_url") || "").trim();
+  const sortOrder = Number(formData.get("sort_order"));
+  const title = String(formData.get("title") || "").trim();
+  const buttonText = String(formData.get("button_text") || "").trim();
+  const description = String(formData.get("description") || "").trim();
+  if (!title || !buttonText) {
+    setAdminBannerStatus("Vui lòng nhập tiêu đề và chữ trên nút.", true);
+    return;
+  }
+  if (!Number.isSafeInteger(sortOrder) || sortOrder < 0) {
+    setAdminBannerStatus("Thứ tự hiển thị phải là số nguyên không âm.", true);
+    return;
+  }
+  if (!["series", "book", "url"].includes(destinationType)) {
+    setAdminBannerStatus("Loại liên kết không hợp lệ.", true);
+    return;
+  }
+  if (destinationType === "series" && !adminSeriesRows.some((series) => series.id === destinationId)) {
+    setAdminBannerStatus("Hãy chọn truyện làm đích đến.", true);
+    return;
+  }
+  if (destinationType === "book" && !adminCatalogRows.some((book) => book.id === destinationId)) {
+    setAdminBannerStatus("Hãy chọn tập truyện làm đích đến.", true);
+    return;
+  }
+  if (destinationType === "url") {
+    let url;
+    try {
+      url = new URL(destinationUrl);
+    } catch (error) {
+      setAdminBannerStatus("Đường dẫn phải là URL đầy đủ bắt đầu bằng HTTP hoặc HTTPS.", true);
+      return;
+    }
+    if (!["http:", "https:"].includes(url.protocol)) {
+      setAdminBannerStatus("Chỉ chấp nhận đường dẫn HTTP hoặc HTTPS.", true);
+      return;
+    }
+  }
+
+  const previousBanner = adminBanners.find((banner) => banner.id === existingId);
+  const oldImageUrl = previousBanner?.image_url || "";
+  const submitButton = adminBannerForm.querySelector('button[type="submit"]');
+  let uploadedImage = null;
+  let writeCompleted = false;
+  submitButton.disabled = true;
+  setAdminBannerStatus(selectedBannerImage ? "Đang tải ảnh banner lên..." : "Đang lưu banner...");
+  try {
+    let imageUrl = currentBannerImageUrl;
+    if (selectedBannerImage) {
+      uploadedImage = await uploadBannerImage(selectedBannerImage);
+      imageUrl = uploadedImage.url;
+    }
+    const banner = {
+      id: existingId || `banner_${createStorageObjectId()}`,
+      title,
+      description,
+      image_url: imageUrl,
+      button_text: buttonText,
+      destination_type: destinationType,
+      destination_id: destinationType === "url" ? "" : destinationId,
+      destination_url: destinationType === "url" ? destinationUrl : "",
+      sort_order: sortOrder,
+      is_active: adminBannerForm.elements.namedItem("is_active").checked,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await supabaseClient
+      .from("homepage_banners")
+      .upsert(banner, { onConflict: "id" });
+    if (error) throw error;
+    writeCompleted = true;
+
+    let cleanupWarning = "";
+    if (oldImageUrl && oldImageUrl !== imageUrl) {
+      try {
+        await removeBannerImage(oldImageUrl);
+      } catch (cleanupError) {
+        console.error("Đã lưu banner nhưng không thể dọn ảnh cũ:", cleanupError);
+        cleanupWarning = ` Banner đã lưu nhưng không thể xóa ảnh cũ: ${cleanupError.message}`;
+      }
+    }
+    resetAdminBannerForm();
+    try {
+      await refreshAdminBanners();
+    } catch (refreshError) {
+      console.error("Đã lưu banner nhưng không thể tải lại danh sách:", refreshError);
+      setAdminBannerStatus(`Đã lưu banner nhưng không thể tải lại danh sách: ${refreshError.message}${cleanupWarning}`, true);
+      return;
+    }
+    setAdminBannerStatus(cleanupWarning ? cleanupWarning.trim() : "");
+    showAdminToast(existingId ? "Đã cập nhật banner." : "Đã thêm banner.");
+  } catch (error) {
+    console.error("Không thể lưu banner:", error);
+    let message = error.message;
+    if (uploadedImage && !writeCompleted) {
+      try {
+        await removeBannerImage(uploadedImage.url);
+      } catch (cleanupError) {
+        console.error("Không thể dọn ảnh banner vừa tải lên:", cleanupError);
+        message += ` Không thể dọn ảnh vừa tải lên: ${cleanupError.message}`;
+      }
+    }
+    setAdminBannerStatus(`Không thể lưu banner: ${message}`, true);
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
 function setVolumeFormFieldsVisible(isVisible) {
   bookAdminForm.querySelectorAll(".admin-volume-only").forEach((label) => {
     label.hidden = !isVisible;
@@ -1636,10 +2160,11 @@ async function openAdminPanel() {
   }
   try {
     await refreshAdminCatalog();
+    await refreshAdminBanners();
     setAdminMessage("");
   } catch (error) {
     console.error("Không thể tải danh sách quản trị:", error);
-    setAdminMessage(`Không thể tải danh sách sách: ${error.message}`, true);
+    setAdminMessage(`Không thể tải dữ liệu quản trị: ${error.message}`, true);
   }
 }
 
@@ -1908,6 +2433,14 @@ adminCloseBtn.addEventListener("click", closeAdminPanel);
 adminBackdrop.addEventListener("click", (event) => {
   if (event.target === adminBackdrop) closeAdminPanel();
 });
+adminAddBannerButton.addEventListener("click", startAddingAdminBanner);
+adminBannerCancelButton.addEventListener("click", resetAdminBannerForm);
+adminBannerDestinationType.addEventListener("change", () => {
+  populateAdminBannerDestinations();
+  updateAdminBannerDestinationControls();
+});
+adminBannerImageInput.addEventListener("change", handleAdminBannerImageChange);
+adminBannerForm.addEventListener("submit", submitAdminBanner);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !adminBackdrop.hidden) closeAdminPanel();
 });

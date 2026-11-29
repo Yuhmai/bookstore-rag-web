@@ -29,6 +29,7 @@
     <div id="home-page" class="home-page">
     <div class="container">
       <section id="featured-carousel" class="featured-carousel" role="region" aria-roledescription="carousel" aria-label="Sách nổi bật" tabindex="-1">
+        <p id="featured-carousel-status" class="featured-carousel-status" role="status" aria-live="polite" hidden></p>
         <div class="featured-viewport">
           <div id="featured-track" class="featured-track" aria-live="off"></div>
         </div>
@@ -41,8 +42,8 @@
         <div id="featured-pagination" class="featured-pagination" aria-label="Chọn sách nổi bật"></div>
       </section>
       <section id="viewed-books-section" class="home-books viewed-books" aria-labelledby="viewed-books-title" hidden>
-        <h2 id="viewed-books-title" class="section-title">Lịch sử truyện đã xem</h2>
-        <div id="viewed-books-grid" class="book-grid"></div>
+        <h2 id="viewed-books-title" class="section-title">Lịch sử tập truyện đã xem</h2>
+        <div id="viewed-books-grid" class="book-grid" tabindex="0" aria-label="Các tập truyện đã xem"></div>
       </section>
       <section class="home-books" aria-label="Sách mới ra lò">
         <h2 class="section-title">Sách mới ra lò</h2>
@@ -242,7 +243,7 @@
             <div id="order-history-list"></div>
           </section>
         </div>
-        <button id="admin-toggle-btn" class="admin-account-action" type="button" hidden>Quản lý sách</button>
+        <button id="admin-toggle-btn" class="admin-account-action" type="button" hidden>Quản lý sách &amp; banner</button>
         <button id="sign-out-btn" class="clear-cart-btn" type="button">Đăng xuất</button>
       </div>
     </section>
@@ -251,10 +252,61 @@
   <div id="admin-backdrop" class="account-backdrop" hidden>
     <section class="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
       <div class="account-header">
-        <h2 id="admin-title">Quản lý sách</h2>
+        <h2 id="admin-title">Quản lý sách và banner</h2>
         <button id="admin-close-btn" class="cart-close-btn" type="button" aria-label="Đóng">✕</button>
       </div>
       <p id="admin-status" class="account-message" role="status" aria-live="polite"></p>
+      <section class="admin-banner-section" aria-labelledby="admin-banner-title">
+        <div class="admin-banner-heading">
+          <div>
+            <h3 id="admin-banner-title">Banner trang chủ</h3>
+            <p>Chỉnh ảnh, nội dung, liên kết, thứ tự và trạng thái hiển thị trên carousel.</p>
+          </div>
+          <button id="admin-add-banner-btn" class="admin-series-action admin-series-add-volume" type="button">Thêm banner</button>
+        </div>
+        <p id="admin-banner-status" class="admin-banner-status" role="status" aria-live="polite"></p>
+        <form id="admin-banner-form" class="admin-banner-form admin-form" hidden>
+          <input name="id" type="hidden" />
+          <label>Tiêu đề
+            <input name="title" type="text" maxlength="160" required />
+          </label>
+          <label>Chữ trên nút
+            <input name="button_text" type="text" maxlength="50" value="Xem chi tiết" required />
+          </label>
+          <label class="admin-form-wide">Mô tả
+            <textarea name="description" rows="3" maxlength="500"></textarea>
+          </label>
+          <label class="admin-form-wide">Ảnh banner (JPG, PNG hoặc WebP; tối đa 5 MB)
+            <input id="admin-banner-image-input" name="banner_image" type="file" accept="image/jpeg,image/png,image/webp" />
+            <span id="admin-banner-image-status" class="admin-image-status" role="status">Chưa chọn ảnh.</span>
+            <img id="admin-banner-image-preview" class="admin-banner-image-preview" alt="Ảnh banner xem trước" hidden />
+          </label>
+          <label>Loại liên kết
+            <select name="destination_type">
+              <option value="series">Truyện</option>
+              <option value="book">Tập truyện</option>
+              <option value="url">Đường dẫn website</option>
+            </select>
+          </label>
+          <label id="admin-banner-destination-id-label">Chọn đích đến
+            <select name="destination_id" required></select>
+          </label>
+          <label id="admin-banner-destination-url-label" hidden>Đường dẫn (HTTP/HTTPS)
+            <input name="destination_url" type="url" maxlength="2000" placeholder="https://..." disabled />
+          </label>
+          <label>Thứ tự hiển thị
+            <input name="sort_order" type="number" min="0" step="1" required />
+          </label>
+          <label class="admin-banner-visibility">
+            <input name="is_active" type="checkbox" checked /> Hiển thị banner
+          </label>
+          <div class="admin-form-actions admin-form-wide">
+            <button class="place-order-btn" type="submit">Lưu banner</button>
+            <button id="admin-banner-cancel-btn" class="clear-cart-btn" type="button">Hủy</button>
+          </div>
+        </form>
+        <div id="admin-banner-list" class="admin-banner-list"></div>
+      </section>
       <form id="book-admin-form" class="admin-form">
         <div class="admin-form-heading admin-form-wide">
           <h3 id="book-admin-form-title">Thêm truyện mới</h3>

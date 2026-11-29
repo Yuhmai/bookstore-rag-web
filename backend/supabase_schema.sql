@@ -205,6 +205,41 @@ drop policy if exists book_series_admin_update on public.book_series;
 create policy book_series_admin_update on public.book_series
   for update to authenticated using (public.is_admin()) with check (public.is_admin());
 
+create table if not exists public.homepage_banners (
+  id text primary key,
+  title text not null,
+  description text not null default '',
+  image_url text not null default '',
+  button_text text not null default 'Xem chi tiết',
+  destination_type text not null check (destination_type in ('series', 'book', 'url')),
+  destination_id text not null default '',
+  destination_url text not null default '',
+  sort_order integer not null default 0 check (sort_order >= 0),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.homepage_banners enable row level security;
+revoke all on public.homepage_banners from anon, authenticated;
+grant select on public.homepage_banners to anon, authenticated;
+grant insert, update on public.homepage_banners to authenticated;
+drop policy if exists homepage_banners_read_active on public.homepage_banners;
+create policy homepage_banners_read_active on public.homepage_banners
+  for select to anon, authenticated using (is_active = true);
+drop policy if exists homepage_banners_admin_read_all on public.homepage_banners;
+create policy homepage_banners_admin_read_all on public.homepage_banners
+  for select to authenticated using (public.is_admin());
+drop policy if exists homepage_banners_admin_insert on public.homepage_banners;
+create policy homepage_banners_admin_insert on public.homepage_banners
+  for insert to authenticated with check (public.is_admin());
+drop policy if exists homepage_banners_admin_update on public.homepage_banners;
+create policy homepage_banners_admin_update on public.homepage_banners
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+create index if not exists homepage_banners_active_order_idx
+  on public.homepage_banners (is_active, sort_order, created_at);
+
 create or replace function public.set_book_series_key()
 returns trigger
 language plpgsql
@@ -476,6 +511,26 @@ begin
   end if;
 end;
 $$;
+
+insert into public.homepage_banners (
+  id, title, description, button_text, destination_type, destination_id, sort_order, is_active
+)
+select
+  'banner_' || series.id,
+  series.title,
+  '',
+  'Xem chi tiết',
+  'series',
+  series.id,
+  (row_number() over (order by series.title) - 1)::integer,
+  true
+from public.book_series as series
+where exists (
+  select 1
+  from public.book_catalog as books
+  where books.series_id = series.id and books.is_active = true
+)
+on conflict (id) do nothing;
 
 create table if not exists public.cart_items (
   user_id uuid not null references auth.users (id) on delete cascade,
