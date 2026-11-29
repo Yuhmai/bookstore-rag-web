@@ -113,6 +113,7 @@ let books = bookCards.map((card, index) => ({
   editionDetails: card.dataset.editionDetails || "",
   imageUrl: card.dataset.imageUrl || "",
   description: "",
+  createdAt: card.dataset.createdAt || "",
   price: Number(card.dataset.price),
   inStock: card.dataset.stock === "true",
   isActive: true,
@@ -178,7 +179,9 @@ function getVolumeNumber(title) {
 function getVolumeLabel(book) {
   const volume = getVolumeNumber(book.title);
   if (volume !== null) return `Tập ${volume}`;
-  if (/\bboxset\b/i.test(book.title) || book.edition.includes("boxset")) return "Boxset";
+  const boxset = book.title.match(/\bboxset(?:\s+(\d+)\s+tập)?/i);
+  if (boxset) return boxset[1] ? `Boxset ${boxset[1]} tập` : "Boxset";
+  if (book.edition.includes("boxset")) return "Boxset";
   return book.title;
 }
 
@@ -217,26 +220,40 @@ function groupBooksBySeries(bookList) {
   return Array.from(groups.values());
 }
 
-function buildBookCard(group) {
+function buildBookCard(group, volume = null) {
   const card = document.createElement("article");
   card.className = "book-card";
   card.dataset.groupId = group.key;
+  if (volume) card.dataset.bookId = volume.id;
 
   const publisher = document.createElement("span");
   publisher.className = "badge";
   publisher.textContent = getPublisherDisplayName(group.publisher) || "Nhà xuất bản chưa cập nhật";
 
+  const cover = volume && volume.imageUrl ? document.createElement("img") : null;
+  if (cover) {
+    cover.className = "book-card-cover";
+    cover.src = volume.imageUrl;
+    cover.alt = `Ảnh bìa ${volume.title}`;
+    cover.loading = "lazy";
+    cover.decoding = "async";
+  }
+  if (volume && !cover) card.classList.add("book-card--no-cover");
+
   const title = document.createElement("h3");
-  title.textContent = group.title;
+  title.textContent = volume ? volume.title : group.title;
   const author = document.createElement("p");
   author.className = "author";
-  author.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
+  author.textContent = `Tác giả: ${(volume && volume.author) || group.author || "Đang cập nhật"}`;
   const openButton = document.createElement("button");
   openButton.type = "button";
   openButton.className = "book-open-btn";
   openButton.textContent = "Xem chi tiết";
-  openButton.setAttribute("aria-label", `Xem chi tiết ${group.title}`);
-  card.append(title, author, publisher, openButton);
+  openButton.setAttribute("aria-label", `Xem chi tiết ${title.textContent}`);
+  if (volume) publisher.textContent = getPublisherDisplayName(volume.publisher) || "Nhà xuất bản chưa cập nhật";
+  if (cover) card.appendChild(cover);
+  card.append(title);
+  card.append(author, publisher, openButton);
   return card;
 }
 
@@ -258,7 +275,7 @@ function renderViewedBooks() {
     .map((key) => catalogGroups.find((group) => group.key === key))
     .filter(Boolean);
   viewedBooksSection.hidden = viewedGroups.length === 0;
-  viewedBooksGrid.replaceChildren(...viewedGroups.map(buildBookCard));
+  viewedBooksGrid.replaceChildren(...viewedGroups.map((group) => buildBookCard(group)));
 }
 
 function recordViewedBook(group) {
@@ -379,9 +396,23 @@ function renderFeaturedCarousel() {
 function renderBookCards() {
   catalogGroups = groupBooksBySeries(books);
   renderFeaturedCarousel();
-  bookCards = catalogGroups.map(buildBookCard);
+  bookCards = catalogGroups.map((group) => buildBookCard(group));
   bookGrid.replaceChildren(...bookCards);
-  homeBookGrid.replaceChildren(...catalogGroups.map(buildBookCard));
+  const groupsByBookId = new Map(catalogGroups.flatMap((group) =>
+    group.books.map((book) => [book.id, group])
+  ));
+  const newestBooks = [...books].sort((a, b) => {
+    const timeA = Date.parse(a.createdAt);
+    const timeB = Date.parse(b.createdAt);
+    const hasTimeA = Number.isFinite(timeA);
+    const hasTimeB = Number.isFinite(timeB);
+    if (hasTimeA && hasTimeB && timeA !== timeB) return timeB - timeA;
+    if (hasTimeA !== hasTimeB) return hasTimeA ? -1 : 1;
+    return b.index - a.index;
+  });
+  homeBookGrid.replaceChildren(...newestBooks.map((book) =>
+    buildBookCard(groupsByBookId.get(book.id), book)
+  ));
   renderViewedBooks();
   filterAndSortBooks();
 }
@@ -399,6 +430,7 @@ function renderCatalogRows(rows) {
     editionDetails: row.edition_details || "",
     imageUrl: row.image_url || "",
     description: row.description || "",
+    createdAt: row.created_at || "",
     price: Number(row.price),
     inStock: row.in_stock === true,
     isActive: row.is_active !== false,
@@ -418,7 +450,7 @@ function renderCatalogRows(rows) {
 async function loadCatalogFromSupabase() {
   const { data, error } = await supabaseClient
     .from("book_catalog")
-    .select("id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active")
+    .select("id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
     .eq("is_active", true)
     .order("title");
   if (error) throw error;
@@ -610,7 +642,7 @@ function updateBookDetails() {
   bookDetailsMessage.classList.remove("error");
 }
 
-function openBookDetails(group, trigger = null) {
+function openBookDetails(group, trigger = null, selectedBookId = "") {
   stopFeaturedCarousel();
   recordViewedBook(group);
   const card = bookCards[catalogGroups.indexOf(group)];
@@ -636,7 +668,9 @@ function openBookDetails(group, trigger = null) {
   });
 
   const firstInStock = variants.find((book) => book.inStock);
-  bookVariantSelect.value = (firstInStock || variants[0])?.id || "";
+  bookVariantSelect.value = variants.find((book) => book.id === selectedBookId)?.id
+    || (firstInStock || variants[0])?.id
+    || "";
   updateBookDetails();
   bookDetailsBackdrop.hidden = false;
   bookDetailsCloseBtn.focus();
@@ -671,8 +705,11 @@ function addBookToCart(book) {
 function handleBookGridClick(event) {
   const card = event.target.closest(".book-card");
   if (!card) return;
-  const group = catalogGroups.find((item) => item.key === card.dataset.groupId);
-  if (group) openBookDetails(group, card.querySelector(".book-open-btn"));
+  const selectedBook = card.dataset.bookId ? booksById.get(card.dataset.bookId) : null;
+  const group = selectedBook
+    ? catalogGroups.find((item) => item.books.some((book) => book.id === selectedBook.id))
+    : catalogGroups.find((item) => item.key === card.dataset.groupId);
+  if (group) openBookDetails(group, card.querySelector(".book-open-btn"), selectedBook?.id || "");
 }
 
 bookGrid.addEventListener("click", handleBookGridClick);
@@ -1569,7 +1606,7 @@ async function refreshAdminCatalog() {
   const [catalogResult, seriesResult] = await Promise.all([
     supabaseClient
       .from("book_catalog")
-      .select("id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active")
+      .select("id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
       .order("title"),
     supabaseClient
       .from("book_series")
