@@ -212,6 +212,7 @@ create table if not exists public.homepage_banners (
   image_url text not null default '',
   artwork_type text not null default 'latest_volume',
   artwork_image_url text not null default '',
+  text_effects_enabled boolean not null default true,
   button_text text not null default 'Xem chi tiết',
   destination_type text not null check (destination_type in ('series', 'book', 'url')),
   destination_id text not null default '',
@@ -226,6 +227,8 @@ alter table public.homepage_banners
   add column if not exists artwork_type text not null default 'latest_volume';
 alter table public.homepage_banners
   add column if not exists artwork_image_url text not null default '';
+alter table public.homepage_banners
+  add column if not exists text_effects_enabled boolean not null default true;
 
 do $$
 begin

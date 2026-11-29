@@ -500,6 +500,9 @@ function renderFeaturedCarousel() {
     slide.setAttribute("role", "group");
     slide.setAttribute("aria-roledescription", "slide");
     slide.setAttribute("aria-label", `${index + 1} trên ${featuredSlides.length}: ${banner.title}`);
+    if (banner.text_effects_enabled !== false) {
+      slide.classList.add("featured-slide--text-effects");
+    }
 
     if (banner.image_url) {
       slide.classList.add("featured-slide--has-background");
@@ -663,7 +666,7 @@ async function loadCatalogFromSupabase() {
 async function loadHomepageBanners() {
   const { data, error } = await supabaseClient
     .from("homepage_banners")
-    .select("id, title, description, image_url, artwork_type, artwork_image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active")
+    .select("id, title, description, image_url, artwork_type, artwork_image_url, text_effects_enabled, button_text, destination_type, destination_id, destination_url, sort_order, is_active")
     .eq("is_active", true)
     .order("sort_order")
     .order("created_at");
@@ -1555,6 +1558,7 @@ function startEditingAdminBanner(banner) {
   adminBannerForm.elements.namedItem("button_text").value = banner.button_text || "Xem chi tiết";
   adminBannerForm.elements.namedItem("sort_order").value = String(banner.sort_order);
   adminBannerForm.elements.namedItem("is_active").checked = banner.is_active;
+  adminBannerForm.elements.namedItem("text_effects_enabled").checked = banner.text_effects_enabled !== false;
   adminBannerForm.elements.namedItem("destination_type").value = banner.destination_type;
   adminBannerArtworkType.value = banner.artwork_type || "latest_volume";
   populateAdminBannerDestinations(banner.destination_id);
@@ -1728,7 +1732,7 @@ function renderAdminBannerList() {
 async function refreshAdminBanners() {
   const { data, error } = await supabaseClient
     .from("homepage_banners")
-    .select("id, title, description, image_url, artwork_type, artwork_image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active, created_at")
+    .select("id, title, description, image_url, artwork_type, artwork_image_url, text_effects_enabled, button_text, destination_type, destination_id, destination_url, sort_order, is_active, created_at")
     .order("sort_order")
     .order("created_at");
   if (error) throw error;
@@ -1842,6 +1846,7 @@ async function submitAdminBanner(event) {
       image_url: imageUrl,
       artwork_type: artworkType,
       artwork_image_url: artworkImageUrl,
+      text_effects_enabled: adminBannerForm.elements.namedItem("text_effects_enabled").checked,
       button_text: buttonText,
       destination_type: destinationType,
       destination_id: destinationType === "url" ? "" : destinationId,

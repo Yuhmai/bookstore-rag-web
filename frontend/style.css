@@ -166,14 +166,12 @@ body {
   margin-bottom: 10px;
   font-size: clamp(1.6rem, 3vw, 2.4rem);
   line-height: 1.2;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
 .featured-author,
 .featured-publisher {
   color: rgba(255, 255, 255, 0.88);
   line-height: 1.5;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
 .featured-publisher {
@@ -245,7 +243,12 @@ body {
   margin-top: 10px;
   color: rgba(255, 255, 255, 0.9);
   line-height: 1.5;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+.featured-slide--text-effects .featured-copy h3,
+.featured-slide--text-effects .featured-copy p {
+  -webkit-text-stroke: 0.35px rgba(0, 0, 0, 0.5);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
 }
 
 .featured-artwork::after {
