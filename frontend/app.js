@@ -471,7 +471,7 @@ function openFeaturedBannerDestination(banner, destination, trigger) {
 
 function showFeaturedArtworkPlaceholder(artwork, titleText) {
   artwork.classList.remove("featured-artwork--image");
-  artwork.style.removeProperty("--featured-artwork-gutter");
+  artwork.classList.remove("featured-artwork--portrait-crop");
   const artworkLabel = document.createElement("span");
   artworkLabel.textContent = "YUHMAI BOOKSTORE";
   const artworkTitle = document.createElement("strong");
@@ -566,10 +566,13 @@ function renderFeaturedCarousel() {
         image.alt = "";
         image.loading = "lazy";
         image.decoding = "async";
+        const cropSquareSlimeCover = artworkType === "latest_volume"
+          && destination.group?.title === "Về Chuyện Tôi Chuyển Sinh Thành Slime";
         image.addEventListener("load", () => {
-          const shortestSide = Math.min(image.offsetWidth, image.offsetHeight);
-          const gutter = Math.max(4, Math.min(10, Math.round(shortestSide * 0.06)));
-          artwork.style.setProperty("--featured-artwork-gutter", `${gutter}px`);
+          const aspectRatio = image.naturalWidth / image.naturalHeight;
+          if (cropSquareSlimeCover && aspectRatio >= 0.9 && aspectRatio <= 1.1) {
+            artwork.classList.add("featured-artwork--portrait-crop");
+          }
         }, { once: true });
         image.addEventListener("error", () => {
           showFeaturedArtworkPlaceholder(
