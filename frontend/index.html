@@ -260,13 +260,12 @@
           <p>Muốn thêm tập cho truyện có sẵn? Mở truyện trong danh sách bên dưới rồi chọn “Thêm tập mới”.</p>
         </div>
         <input name="id" type="hidden" />
-        <label>Tên sách
+        <label class="admin-series-shared">Tên sách / truyện
           <input name="title" type="text" maxlength="240" placeholder="Ví dụ: Conan" required />
-          <small class="admin-field-hint">Với truyện nhiều tập, các tập cùng tên truyện sẽ được tự động gom chung.</small>
         </label>
-        <label>Tác giả<input name="author" type="text" maxlength="160" required /></label>
-        <label>Nhà xuất bản<input name="publisher" type="text" maxlength="160" required /></label>
-        <label>Danh mục
+        <label class="admin-series-shared">Tác giả<input name="author" type="text" maxlength="160" required /></label>
+        <label class="admin-series-shared">Nhà xuất bản<input name="publisher" type="text" maxlength="160" required /></label>
+        <label class="admin-series-shared">Danh mục
           <select name="category" required>
             <option value="manga">Manga</option>
             <option value="lightnovel">Light Novel</option>
@@ -274,8 +273,8 @@
             <option value="boxset">Boxset</option>
           </select>
         </label>
-        <label>Giá (VNĐ)<input name="price" type="number" min="1" step="1" required /></label>
-        <label>Phiên bản
+        <label class="admin-volume-only">Giá (VNĐ)<input name="price" type="number" min="1" step="1" required /></label>
+        <label class="admin-volume-only">Phiên bản
           <select name="edition" required>
             <option value="regular">Bản thường</option>
             <option value="special">Bản đặc biệt</option>
@@ -283,9 +282,9 @@
             <option value="boxset special">Boxset đặc biệt</option>
           </select>
         </label>
-        <label class="admin-form-wide">Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" /></label>
-        <label class="admin-form-wide">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
-        <label class="admin-stock-toggle"><input name="in_stock" type="checkbox" checked /> Còn hàng</label>
+        <label class="admin-form-wide admin-volume-only">Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" /></label>
+        <label class="admin-form-wide admin-volume-only">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
+        <label class="admin-stock-toggle admin-volume-only"><input name="in_stock" type="checkbox" checked /> Còn hàng</label>
         <div class="admin-form-actions">
           <button class="place-order-btn" type="submit">Thêm truyện mới</button>
           <button id="cancel-book-edit-btn" class="clear-cart-btn" type="button" hidden>Hủy chỉnh sửa</button>
@@ -353,7 +352,7 @@
         <p id="admin-book-count" class="admin-catalog-count" aria-live="polite"></p>
         <div id="admin-book-list" class="admin-book-list"></div>
       </section>
-      <p class="admin-note">Xóa sẽ ẩn sách khỏi cửa hàng nhưng vẫn giữ dữ liệu đơn hàng cũ.</p>
+      <p class="admin-note">Ẩn từng tập khỏi cửa hàng trước. Khi mọi tập đã ẩn, bạn có thể xóa truyện khỏi danh mục; lịch sử đơn hàng vẫn được giữ.</p>
     </section>
   </div>
 
