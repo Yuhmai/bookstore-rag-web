@@ -120,7 +120,7 @@ body {
   isolation: isolate;
   display: grid;
   flex: 0 0 100%;
-  grid-template-columns: minmax(0, 1fr) 190px;
+  grid-template-columns: minmax(0, 1fr) 160px;
   align-items: center;
   gap: 36px;
   min-height: 270px;
@@ -219,10 +219,11 @@ body {
 .featured-artwork--image {
   display: grid;
   width: fit-content;
+  max-width: 160px;
   min-height: 0;
   justify-self: center;
   place-items: center;
-  padding: 10px;
+  padding: var(--featured-artwork-gutter, 8px);
 }
 
 .featured-artwork--image::after {
@@ -232,10 +233,18 @@ body {
 .featured-artwork--image img {
   display: block;
   width: auto;
-  height: 190px;
+  height: auto;
   max-width: 100%;
+  max-height: 160px;
   border-radius: 9px;
   object-fit: contain;
+}
+
+.featured-artwork--portrait-crop img {
+  width: 104px;
+  height: 160px;
+  max-height: 160px;
+  object-fit: cover;
 }
 
 .featured-description {
@@ -247,8 +256,9 @@ body {
 
 .featured-slide--text-effects .featured-copy h3,
 .featured-slide--text-effects .featured-copy p {
-  -webkit-text-stroke: 0.35px rgba(0, 0, 0, 0.5);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
+  -webkit-text-stroke: 0.7px rgba(0, 0, 0, 0.8);
+  paint-order: stroke fill;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.68);
 }
 
 .featured-artwork::after {
@@ -1821,7 +1831,12 @@ body {
   }
 
   .featured-artwork--image img {
-    height: 140px;
+    max-height: 120px;
+  }
+
+  .featured-artwork--portrait-crop img {
+    width: 78px;
+    height: 120px;
   }
 
   .admin-banner-section {
