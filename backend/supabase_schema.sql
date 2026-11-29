@@ -78,6 +78,37 @@ $$;
 revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated;
 
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'book-covers',
+  'book-covers',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists book_covers_admin_select on storage.objects;
+create policy book_covers_admin_select on storage.objects
+  for select to authenticated
+  using (bucket_id = 'book-covers' and public.is_admin());
+drop policy if exists book_covers_admin_insert on storage.objects;
+create policy book_covers_admin_insert on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'book-covers' and public.is_admin());
+drop policy if exists book_covers_admin_update on storage.objects;
+create policy book_covers_admin_update on storage.objects
+  for update to authenticated
+  using (bucket_id = 'book-covers' and public.is_admin())
+  with check (bucket_id = 'book-covers' and public.is_admin());
+drop policy if exists book_covers_admin_delete on storage.objects;
+create policy book_covers_admin_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'book-covers' and public.is_admin());
+
 create or replace function public.book_series_key(p_title text)
 returns text
 language plpgsql
@@ -214,6 +245,7 @@ create table if not exists public.book_catalog (
   edition text not null default 'regular',
   edition_details text not null default '',
   description text not null default '',
+  image_url text not null default '',
   is_active boolean not null default true,
   updated_at timestamptz not null default now()
 );
@@ -225,6 +257,7 @@ alter table public.book_catalog
   add column if not exists edition text not null default 'regular',
   add column if not exists edition_details text not null default '',
   add column if not exists description text not null default '',
+  add column if not exists image_url text not null default '',
   add column if not exists is_active boolean not null default true,
   add column if not exists updated_at timestamptz not null default now(),
   add column if not exists series_id text;

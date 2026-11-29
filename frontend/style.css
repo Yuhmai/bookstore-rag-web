@@ -825,6 +825,19 @@ body {
   padding: 20px;
 }
 
+.book-details-cover {
+  display: block;
+  justify-self: center;
+  max-width: min(100%, 300px);
+  max-height: 360px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.book-details-cover[hidden] {
+  display: none;
+}
+
 .book-variant-label {
   display: grid;
   gap: 7px;
@@ -1041,6 +1054,24 @@ body {
   resize: vertical;
 }
 
+.admin-image-status {
+  color: #64748b;
+  font-size: 0.82rem;
+}
+
+.admin-image-preview {
+  display: block;
+  max-width: 180px;
+  max-height: 240px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.admin-image-preview[hidden] {
+  display: none;
+}
+
 .admin-form-wide,
 .admin-form-actions {
   grid-column: 1 / -1;
@@ -1063,8 +1094,8 @@ body {
   line-height: 1.45;
 }
 
-.admin-stock-toggle {
-  display: flex !important;
+.admin-stock-toggle:not([hidden]) {
+  display: flex;
   align-items: center;
   gap: 8px !important;
 }

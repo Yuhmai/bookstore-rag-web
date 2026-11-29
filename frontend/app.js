@@ -69,6 +69,9 @@ const adminToast = document.getElementById("admin-toast");
 const bookAdminForm = document.getElementById("book-admin-form");
 const bookAdminFormTitle = document.getElementById("book-admin-form-title");
 const adminBookList = document.getElementById("admin-book-list");
+const bookImageInput = document.getElementById("book-image-input");
+const bookImageStatus = document.getElementById("book-image-status");
+const bookImagePreview = document.getElementById("book-image-preview");
 const cancelBookEditBtn = document.getElementById("cancel-book-edit-btn");
 const downloadBookTemplateBtn = document.getElementById("download-book-template-btn");
 const bookImportInput = document.getElementById("book-import-file");
@@ -88,6 +91,16 @@ let adminToastDismissTimer = null;
 let adminToastHideTimer = null;
 let adminBookFormMode = "new-story";
 let adminBookFormSeriesId = "";
+let selectedBookImage = null;
+let currentBookImageUrl = "";
+let bookImagePreviewObjectUrl = "";
+let bookImageValidationError = "";
+const bookImageExtensions = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"]
+]);
+const maxBookImageSize = 5 * 1024 * 1024;
 
 let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
@@ -98,6 +111,7 @@ let books = bookCards.map((card, index) => ({
   edition: card.dataset.edition.split(/\s+/),
   editionValue: card.dataset.edition,
   editionDetails: card.dataset.editionDetails || "",
+  imageUrl: card.dataset.imageUrl || "",
   description: "",
   price: Number(card.dataset.price),
   inStock: card.dataset.stock === "true",
@@ -134,6 +148,7 @@ let lastBookCardTrigger = null;
 const bookDetailsBackdrop = document.getElementById("book-details-backdrop");
 const bookDetailsCloseBtn = document.getElementById("book-details-close-btn");
 const bookDetailsTitle = document.getElementById("book-details-title");
+const bookDetailsCover = document.getElementById("book-details-cover");
 const bookDetailsAuthor = document.getElementById("book-details-author");
 const bookDetailsPublisher = document.getElementById("book-details-publisher");
 const bookVariantSelect = document.getElementById("book-variant-select");
@@ -382,6 +397,7 @@ function renderCatalogRows(rows) {
     edition: (row.edition || "regular").split(/\s+/),
     editionValue: row.edition || "regular",
     editionDetails: row.edition_details || "",
+    imageUrl: row.image_url || "",
     description: row.description || "",
     price: Number(row.price),
     inStock: row.in_stock === true,
@@ -402,7 +418,7 @@ function renderCatalogRows(rows) {
 async function loadCatalogFromSupabase() {
   const { data, error } = await supabaseClient
     .from("book_catalog")
-    .select("id, title, author, publisher, category, price, edition, edition_details, description, in_stock, is_active")
+    .select("id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active")
     .eq("is_active", true)
     .order("title");
   if (error) throw error;
@@ -572,10 +588,17 @@ function updatePageView() {
 function updateBookDetails() {
   const selectedBook = booksById.get(bookVariantSelect.value);
   if (!selectedBook) {
+    bookDetailsCover.hidden = true;
+    bookDetailsCover.removeAttribute("src");
     bookDetailsAddBtn.disabled = true;
     return;
   }
 
+  bookDetailsCover.hidden = !selectedBook.imageUrl;
+  if (selectedBook.imageUrl) {
+    bookDetailsCover.src = selectedBook.imageUrl;
+    bookDetailsCover.alt = `Ảnh bìa ${selectedBook.title}`;
+  } else bookDetailsCover.removeAttribute("src");
   bookDetailsPublisher.textContent = getPublisherDisplayName(selectedBook.publisher) || "Nhà xuất bản chưa cập nhật";
   bookDetailsDescription.textContent = selectedBook.description || "Chưa có mô tả cho tập này.";
   bookDetailsPrice.textContent = formatPrice(selectedBook.price);
@@ -1082,6 +1105,91 @@ function downloadBookImportTemplate() {
   window.XLSX.writeFile(workbook, "mau-nhap-truyen.xlsx");
 }
 
+function setBookImagePreview(imageUrl, isObjectUrl = false) {
+  if (bookImagePreviewObjectUrl) {
+    URL.revokeObjectURL(bookImagePreviewObjectUrl);
+  }
+  bookImagePreviewObjectUrl = isObjectUrl ? imageUrl : "";
+  bookImagePreview.hidden = !imageUrl;
+  if (imageUrl) bookImagePreview.src = imageUrl;
+  else bookImagePreview.removeAttribute("src");
+}
+
+function setBookImageState(imageUrl = "") {
+  selectedBookImage = null;
+  currentBookImageUrl = imageUrl;
+  bookImageValidationError = "";
+  bookImageInput.value = "";
+  bookImageStatus.textContent = imageUrl
+    ? "Đã có ảnh bìa. Chọn ảnh khác để thay thế."
+    : "JPG, PNG hoặc WebP; tối đa 5 MB.";
+  setBookImagePreview(imageUrl);
+}
+
+function handleBookImageChange() {
+  const file = bookImageInput.files[0];
+  if (!file) return;
+
+  if (!bookImageExtensions.has(file.type)) {
+    bookImageInput.value = "";
+    selectedBookImage = null;
+    bookImageValidationError = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
+    bookImageStatus.textContent = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
+    setBookImagePreview(currentBookImageUrl);
+    return;
+  }
+  if (file.size === 0 || file.size > maxBookImageSize) {
+    bookImageInput.value = "";
+    selectedBookImage = null;
+    bookImageValidationError = "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
+    bookImageStatus.textContent = bookImageValidationError;
+    setBookImagePreview(currentBookImageUrl);
+    return;
+  }
+
+  selectedBookImage = file;
+  bookImageValidationError = "";
+  bookImageStatus.textContent = `Đã chọn ảnh: ${file.name}`;
+  setBookImagePreview(URL.createObjectURL(file), true);
+}
+
+function createStorageObjectId() {
+  return window.crypto.randomUUID
+    ? window.crypto.randomUUID()
+    : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
+
+async function uploadBookImage(file) {
+  const extension = bookImageExtensions.get(file.type);
+  if (!extension || file.size === 0 || file.size > maxBookImageSize) {
+    throw new Error("Ảnh không hợp lệ hoặc dung lượng không nằm trong khoảng 1 byte đến 5 MB.");
+  }
+
+  const path = `covers/${createStorageObjectId()}.${extension}`;
+  const storage = supabaseClient.storage.from("book-covers");
+  const { error } = await storage.upload(path, file, {
+    cacheControl: "0",
+    contentType: file.type,
+    upsert: false
+  });
+  if (error) throw error;
+  const { data } = storage.getPublicUrl(path);
+  return { path, url: data.publicUrl };
+}
+
+function getBookCoverStoragePath(imageUrl) {
+  if (!imageUrl || !supabaseConfig?.url) return "";
+  try {
+    const image = new URL(imageUrl);
+    const project = new URL(supabaseConfig.url);
+    const prefix = "/storage/v1/object/public/book-covers/";
+    if (image.origin !== project.origin || !image.pathname.startsWith(prefix)) return "";
+    return decodeURIComponent(image.pathname.slice(prefix.length));
+  } catch {
+    return "";
+  }
+}
+
 function setVolumeFormFieldsVisible(isVisible) {
   bookAdminForm.querySelectorAll(".admin-volume-only").forEach((label) => {
     label.hidden = !isVisible;
@@ -1100,6 +1208,7 @@ function setSeriesDescriptionVisible(isVisible) {
 
 function resetBookAdminForm() {
   bookAdminForm.reset();
+  setBookImageState();
   setVolumeFormFieldsVisible(false);
   setSeriesDescriptionVisible(true);
   adminBookFormMode = "new-story";
@@ -1116,6 +1225,7 @@ function resetBookAdminForm() {
 function editBookInAdminForm(book) {
   setVolumeFormFieldsVisible(true);
   setSeriesDescriptionVisible(false);
+  setBookImageState(book.image_url || "");
   adminBookFormMode = "edit-volume";
   adminBookFormSeriesId = book.series_id || "";
   bookAdminForm.elements.namedItem("id").value = book.id;
@@ -1459,7 +1569,7 @@ async function refreshAdminCatalog() {
   const [catalogResult, seriesResult] = await Promise.all([
     supabaseClient
       .from("book_catalog")
-      .select("id, series_id, title, author, publisher, category, price, edition, edition_details, description, in_stock, is_active")
+      .select("id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active")
       .order("title"),
     supabaseClient
       .from("book_series")
@@ -1799,6 +1909,7 @@ bookImportInput.addEventListener("change", async () => {
 });
 
 bookImportSubmitBtn.addEventListener("click", submitBookImport);
+bookImageInput.addEventListener("change", handleBookImageChange);
 cancelBookEditBtn.addEventListener("click", resetBookAdminForm);
 bookAdminForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1812,6 +1923,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
   const itemLabel = formMode === "new-story" || formMode === "edit-series"
     ? "thông tin truyện"
     : "tập";
+  let postWriteWarning = "";
   submitButton.disabled = true;
   setAdminMessage(itemLabel === "thông tin truyện" ? "Đang lưu thông tin truyện..." : "Đang lưu tập...");
   try {
@@ -1860,6 +1972,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
         edition: String(formData.get("edition")),
         edition_details: String(formData.get("edition_details") || "").trim(),
         description: adminSeriesRows.find((series) => series.id === seriesId)?.description || "",
+        image_url: currentBookImageUrl,
         in_stock: bookAdminForm.elements.namedItem("in_stock").checked,
         is_active: true,
         updated_at: new Date().toISOString()
@@ -1870,22 +1983,55 @@ bookAdminForm.addEventListener("submit", async (event) => {
       if (!book.series_id) {
         throw new Error("Không xác định được truyện của tập này. Hãy tải lại danh sách.");
       }
+      if (bookImageValidationError) {
+        throw new Error(bookImageValidationError);
+      }
+      const previousImageUrl = existingId
+        ? adminCatalogRows.find((row) => row.id === existingId)?.image_url || ""
+        : "";
+      let uploadedImage = null;
+      if (selectedBookImage) {
+        uploadedImage = await uploadBookImage(selectedBookImage);
+        book.image_url = uploadedImage.url;
+      }
       const { error } = await supabaseClient.from("book_catalog").upsert(book, { onConflict: "id" });
-      if (error) throw error;
+      if (error) {
+        if (uploadedImage) {
+          const { error: cleanupError } = await supabaseClient.storage
+            .from("book-covers")
+            .remove([uploadedImage.path]);
+          if (cleanupError) {
+            throw new Error(`${error.message} (Không thể dọn ảnh vừa tải lên: ${cleanupError.message})`);
+          }
+        }
+        throw error;
+      }
       writeCompleted = true;
+      if (uploadedImage && previousImageUrl) {
+        const previousImagePath = getBookCoverStoragePath(previousImageUrl);
+        if (previousImagePath && previousImagePath !== uploadedImage.path) {
+          const { error: cleanupError } = await supabaseClient.storage
+            .from("book-covers")
+            .remove([previousImagePath]);
+          if (cleanupError) {
+            console.error("Đã thay ảnh nhưng không thể xóa ảnh cũ:", cleanupError);
+            postWriteWarning = `Không thể xóa ảnh cũ khỏi kho lưu trữ: ${cleanupError.message}`;
+          }
+        }
+      }
       resetBookAdminForm();
       await refreshAdminCatalog();
       successMessage = existingId
         ? "Đã cập nhật tập."
         : "Đã thêm tập mới.";
     }
-    setAdminMessage("");
+    setAdminMessage(postWriteWarning, Boolean(postWriteWarning));
     showAdminToast(successMessage);
   } catch (error) {
     console.error("Không thể lưu thay đổi quản trị:", error);
     setAdminMessage(
       writeCompleted
-        ? `Đã lưu ${itemLabel} nhưng không tải lại được danh sách. Hãy đóng rồi mở lại trang quản trị.`
+        ? `Đã lưu ${itemLabel} nhưng không tải lại được danh sách. Hãy đóng rồi mở lại trang quản trị.${postWriteWarning ? ` ${postWriteWarning}` : ""}`
         : `Không thể lưu ${itemLabel}: ${error.message}`,
       true
     );

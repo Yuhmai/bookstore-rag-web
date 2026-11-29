@@ -173,6 +173,7 @@
         <button id="book-details-close-btn" class="cart-close-btn" type="button" aria-label="Đóng">✕</button>
       </div>
       <div class="book-details-content">
+        <img id="book-details-cover" class="book-details-cover" alt="" hidden />
         <p id="book-details-author" class="author"></p>
         <p id="book-details-publisher" class="book-details-publisher"></p>
         <label class="book-variant-label" for="book-variant-select">Chọn tập / phiên bản
@@ -284,6 +285,11 @@
           </select>
         </label>
         <label class="admin-form-wide admin-volume-only" hidden>Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" disabled /></label>
+        <label class="admin-form-wide admin-volume-only" hidden>Ảnh bìa tập
+          <input id="book-image-input" name="book_image" type="file" accept="image/jpeg,image/png,image/webp" disabled />
+          <span id="book-image-status" class="admin-image-status" role="status">JPG, PNG hoặc WebP; tối đa 5 MB.</span>
+          <img id="book-image-preview" class="admin-image-preview" alt="Ảnh bìa tập xem trước" hidden />
+        </label>
         <label class="admin-form-wide admin-series-shared">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
         <label class="admin-stock-toggle admin-volume-only" hidden><input name="in_stock" type="checkbox" checked disabled /> Còn hàng</label>
         <div class="admin-form-actions">
