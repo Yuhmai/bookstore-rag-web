@@ -1,4 +1,5 @@
 create extension if not exists pgcrypto;
+create extension if not exists unaccent;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
@@ -77,8 +78,127 @@ $$;
 revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated;
 
+create or replace function public.book_series_key(p_title text)
+returns text
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_title text := coalesce(p_title, '');
+  v_original text;
+  v_key text;
+begin
+  if pg_catalog.to_regprocedure('public.unaccent(text)') is not null then
+    execute 'select public.unaccent($1)' into v_title using v_title;
+  elsif pg_catalog.to_regprocedure('extensions.unaccent(text)') is not null then
+    execute 'select extensions.unaccent($1)' into v_title using v_title;
+  end if;
+  v_title := lower(v_title);
+  v_original := v_title;
+  v_title := regexp_replace(
+    v_title,
+    '\s*([-–—:]\s*)?(\(\s*)?(tron\s+bo\s+)?boxset(\s+\d+\s+tap)?\s*\)?$',
+    '',
+    'i'
+  );
+  v_title := regexp_replace(v_title, '\s*([-–—]\s*)?tap\s+\d+\s*$', '', 'i');
+  v_title := regexp_replace(v_title, '\s*[-–—:]\s*$', '', 'i');
+  v_key := btrim(regexp_replace(v_title, '[^[:alnum:]]+', ' ', 'g'));
+  if v_key = '' then
+    v_key := btrim(regexp_replace(v_original, '[^[:alnum:]]+', ' ', 'g'));
+  end if;
+  return v_key;
+end;
+$$;
+
+create or replace function public.book_series_title(p_title text)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(
+    nullif(btrim(regexp_replace(
+      regexp_replace(
+        regexp_replace(
+          coalesce(p_title, ''),
+          '\s*([-–—:]\s*)?(\(\s*)?(trọn\s+bộ\s+)?boxset(\s+\d+\s+tập)?\s*\)?$',
+          '',
+          'i'
+        ),
+        '\s*([-–—]\s*)?tập\s+\d+\s*$',
+        '',
+        'i'
+      ),
+      '\s*[-–—:]\s*$',
+      '',
+      'i'
+    )), ''),
+    btrim(coalesce(p_title, ''))
+  );
+$$;
+
+create table if not exists public.book_series (
+  id text primary key,
+  series_key text not null unique,
+  title text not null,
+  author text not null default '',
+  publisher text not null default '',
+  category text not null default 'manga',
+  description text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.book_series
+  add column if not exists series_key text,
+  add column if not exists author text not null default '',
+  add column if not exists publisher text not null default '',
+  add column if not exists category text not null default 'manga',
+  add column if not exists description text not null default '',
+  add column if not exists updated_at timestamptz not null default now();
+
+alter table public.book_series enable row level security;
+revoke all on public.book_series from anon, authenticated;
+grant select, insert, update on public.book_series to authenticated;
+drop policy if exists book_series_admin_read on public.book_series;
+create policy book_series_admin_read on public.book_series
+  for select to authenticated using (public.is_admin());
+drop policy if exists book_series_admin_insert on public.book_series;
+create policy book_series_admin_insert on public.book_series
+  for insert to authenticated with check (public.is_admin());
+drop policy if exists book_series_admin_update on public.book_series;
+create policy book_series_admin_update on public.book_series
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+create or replace function public.set_book_series_key()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  new.title := btrim(coalesce(new.title, ''));
+  new.series_key := public.book_series_key(new.title);
+  if new.series_key = '' then
+    raise exception 'Tên truyện không hợp lệ.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists set_book_series_key_before_insert on public.book_series;
+create trigger set_book_series_key_before_insert
+  before insert on public.book_series
+  for each row execute function public.set_book_series_key();
+drop trigger if exists set_book_series_key_before_update on public.book_series;
+create trigger set_book_series_key_before_update
+  before update of title on public.book_series
+  for each row execute function public.set_book_series_key();
+
 create table if not exists public.book_catalog (
   id text primary key,
+  series_id text,
   title text not null,
   price bigint not null check (price > 0),
   in_stock boolean not null default true,
@@ -100,7 +220,121 @@ alter table public.book_catalog
   add column if not exists edition_details text not null default '',
   add column if not exists description text not null default '',
   add column if not exists is_active boolean not null default true,
-  add column if not exists updated_at timestamptz not null default now();
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists series_id text;
+
+create or replace function public.attach_book_series()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_series_key text;
+  v_series_id text;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    raise exception 'Bạn không có quyền thêm tập truyện.';
+  end if;
+
+  v_series_key := public.book_series_key(new.title);
+  if v_series_key = '' then
+    raise exception 'Tên truyện không hợp lệ.';
+  end if;
+
+  if new.series_id is null then
+    select id into v_series_id
+      from public.book_series
+      where series_key = v_series_key;
+    if not found then
+      v_series_id := 'series_' || pg_catalog.gen_random_uuid()::text;
+      insert into public.book_series (id, title, author, publisher, category, description)
+      values (
+        v_series_id,
+        public.book_series_title(new.title),
+        coalesce(new.author, ''),
+        coalesce(new.publisher, ''),
+        coalesce(new.category, 'manga'),
+        coalesce(new.description, '')
+      )
+      on conflict (series_key) do nothing;
+      select id into v_series_id
+        from public.book_series
+        where series_key = v_series_key;
+    end if;
+    new.series_id := v_series_id;
+  else
+    select series_key into v_series_key
+      from public.book_series
+      where id = new.series_id;
+    if not found or v_series_key <> public.book_series_key(new.title) then
+      raise exception 'Tập không khớp với truyện đã chọn.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists attach_book_series_before_insert on public.book_catalog;
+create trigger attach_book_series_before_insert
+  before insert on public.book_catalog
+  for each row execute function public.attach_book_series();
+drop trigger if exists validate_book_series_before_update on public.book_catalog;
+create trigger validate_book_series_before_update
+  before update of title, series_id on public.book_catalog
+  for each row execute function public.attach_book_series();
+
+insert into public.book_series (id, title, author, publisher, category, description)
+select
+  'series_' || md5(series_key),
+  series_title,
+  author,
+  publisher,
+  category,
+  description
+from (
+  select distinct on (series_key)
+    series_key,
+    public.book_series_title(title) as series_title,
+    author,
+    publisher,
+    category,
+    description
+  from (
+    select
+      public.book_series_key(title) as series_key,
+      title,
+      author,
+      publisher,
+      category,
+      description
+    from public.book_catalog
+  ) as existing_books
+  order by series_key, title
+) as existing_series
+on conflict (series_key) do nothing;
+
+update public.book_catalog as books
+  set series_id = series.id
+  from public.book_series as series
+  where books.series_id is null
+    and series.series_key = public.book_series_key(books.title);
+
+alter table public.book_catalog alter column series_id set not null;
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'book_catalog_series_id_fkey'
+      and conrelid = 'public.book_catalog'::regclass
+  ) then
+    alter table public.book_catalog
+      add constraint book_catalog_series_id_fkey
+      foreign key (series_id) references public.book_series (id) on delete cascade;
+  end if;
+end;
+$$;
 
 alter table public.book_catalog enable row level security;
 revoke all on public.book_catalog from anon, authenticated;
@@ -141,7 +375,7 @@ on conflict (id) do update
 
 create table if not exists public.cart_items (
   user_id uuid not null references auth.users (id) on delete cascade,
-  book_id text not null references public.book_catalog (id),
+  book_id text not null references public.book_catalog (id) on delete cascade,
   quantity integer not null check (quantity between 1 and 99),
   updated_at timestamptz not null default now(),
   primary key (user_id, book_id)
@@ -191,7 +425,7 @@ alter table public.orders
 create table if not exists public.order_items (
   id bigint generated always as identity primary key,
   order_id uuid not null references public.orders (id) on delete cascade,
-  book_id text not null references public.book_catalog (id),
+  book_id text references public.book_catalog (id) on delete set null,
   title text not null,
   unit_price bigint not null check (unit_price > 0),
   quantity integer not null check (quantity between 1 and 99)
@@ -203,6 +437,155 @@ alter table public.order_items
   add column if not exists unit_price bigint not null default 0,
   add column if not exists price bigint not null default 0,
   add column if not exists quantity integer not null default 1;
+
+do $$
+declare
+  v_constraint record;
+begin
+  for v_constraint in
+    select conname, conrelid::regclass as table_name
+    from pg_constraint
+    where contype = 'f'
+      and confrelid = 'public.book_catalog'::regclass
+      and conrelid in ('public.cart_items'::regclass, 'public.order_items'::regclass)
+  loop
+    execute format('alter table %s drop constraint %I', v_constraint.table_name, v_constraint.conname);
+  end loop;
+
+  alter table public.cart_items
+    add constraint cart_items_book_catalog_id_fkey
+    foreign key (book_id) references public.book_catalog (id) on delete cascade;
+  alter table public.order_items alter column book_id drop not null;
+  alter table public.order_items
+    add constraint order_items_book_catalog_id_fkey
+    foreign key (book_id) references public.book_catalog (id) on delete set null;
+end;
+$$;
+
+create or replace function public.update_book_series(
+  p_series_id text,
+  p_title text,
+  p_author text,
+  p_publisher text,
+  p_category text,
+  p_description text
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_old_series_title text;
+  v_volume_count integer;
+begin
+  if not public.is_admin() then
+    raise exception 'Bạn không có quyền sửa thông tin truyện.';
+  end if;
+  if length(trim(coalesce(p_title, ''))) = 0
+    or length(p_title) > 240
+    or length(trim(coalesce(p_author, ''))) = 0
+    or length(trim(coalesce(p_publisher, ''))) = 0
+    or length(p_author) > 160
+    or length(p_publisher) > 160
+    or length(coalesce(p_description, '')) > 2000
+    or coalesce(p_category, '') not in ('manga', 'lightnovel', 'detective', 'boxset') then
+    raise exception 'Thông tin chung của truyện không hợp lệ.';
+  end if;
+
+  lock table public.book_catalog in share row exclusive mode;
+  select title
+    into v_old_series_title
+    from public.book_series
+    where id = p_series_id
+    for update;
+  if not found or v_old_series_title is null then
+    raise exception 'Không tìm thấy truyện cần sửa.';
+  end if;
+  perform id
+    from public.book_catalog
+    where series_id = p_series_id
+    for update;
+  if exists (
+    select 1
+    from public.book_catalog as books
+    where books.series_id = p_series_id
+      and char_length(trim(p_title)) + char_length(
+        substring(books.title from char_length(public.book_series_title(books.title)) + 1)
+      ) > 240
+  ) then
+    raise exception 'Tên truyện mới làm tên một hoặc nhiều tập vượt quá 240 ký tự.';
+  end if;
+
+  update public.book_series
+    set title = trim(p_title),
+        author = trim(p_author),
+        publisher = trim(p_publisher),
+        category = p_category,
+        description = coalesce(p_description, ''),
+        updated_at = now()
+    where id = p_series_id;
+  update public.book_catalog as books
+    set title = trim(p_title) || substring(
+          books.title from char_length(public.book_series_title(books.title)) + 1
+        ),
+        author = trim(p_author),
+        publisher = trim(p_publisher),
+        category = p_category,
+        description = coalesce(p_description, ''),
+        updated_at = now()
+    where series_id = p_series_id;
+  get diagnostics v_volume_count = row_count;
+  return v_volume_count;
+end;
+$$;
+
+create or replace function public.delete_hidden_book_series(p_series_id text)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_series_title text;
+  v_series_count integer;
+  v_has_active_books boolean;
+begin
+  if not public.is_admin() then
+    raise exception 'Bạn không có quyền xóa truyện.';
+  end if;
+  lock table public.book_catalog in share row exclusive mode;
+  select title
+    into v_series_title
+    from public.book_series
+    where id = p_series_id
+    for update;
+  if not found then
+    raise exception 'Không tìm thấy truyện cần xóa.';
+  end if;
+  perform id
+    from public.book_catalog
+    where series_id = p_series_id
+    for update;
+  select count(*), coalesce(bool_or(is_active), false)
+    into v_series_count, v_has_active_books
+    from public.book_catalog
+    where series_id = p_series_id;
+  if v_has_active_books then
+    raise exception 'Ẩn hết các tập trong truyện trước khi xóa truyện.';
+  end if;
+
+  delete from public.book_series where id = p_series_id;
+  return v_series_count;
+end;
+$$;
+
+revoke all on function public.book_series_key(text) from public, anon, authenticated;
+revoke all on function public.book_series_title(text) from public, anon, authenticated;
+revoke all on function public.update_book_series(text, text, text, text, text, text) from public, anon;
+revoke all on function public.delete_hidden_book_series(text) from public, anon;
+grant execute on function public.update_book_series(text, text, text, text, text, text) to authenticated;
+grant execute on function public.delete_hidden_book_series(text) to authenticated;
 
 alter table public.orders enable row level security;
 alter table public.order_items enable row level security;

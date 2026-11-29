@@ -87,7 +87,7 @@ let pendingBookImports = [];
 let adminToastDismissTimer = null;
 let adminToastHideTimer = null;
 let adminBookFormMode = "new-story";
-let adminBookFormSeriesKey = "";
+let adminBookFormSeriesId = "";
 
 let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
@@ -117,6 +117,7 @@ const supabaseClient = window.supabase && supabaseConfig
 let catalogRows = [];
 let catalogGroups = [];
 let adminCatalogRows = [];
+let adminSeriesRows = [];
 const expandedAdminSeries = new Set();
 const adminBookCategoryLabels = new Map([
   ["manga", "Manga"],
@@ -883,6 +884,12 @@ function createBookId() {
     : `book_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
+function createSeriesId() {
+  return window.crypto.randomUUID
+    ? `series_${window.crypto.randomUUID()}`
+    : `series_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
+
 function normalizeImportHeader(value) {
   return normalizeText(String(value ?? ""));
 }
@@ -1075,22 +1082,30 @@ function downloadBookImportTemplate() {
   window.XLSX.writeFile(workbook, "mau-nhap-truyen.xlsx");
 }
 
-function setSeriesEditFormState(isSeriesEdit) {
-  bookAdminForm.classList.toggle("series-edit-mode", isSeriesEdit);
+function setVolumeFormFieldsVisible(isVisible) {
   bookAdminForm.querySelectorAll(".admin-volume-only").forEach((label) => {
-    label.hidden = isSeriesEdit;
+    label.hidden = !isVisible;
     label.querySelectorAll("input, select, textarea").forEach((field) => {
-      field.disabled = isSeriesEdit;
+      field.disabled = !isVisible;
     });
   });
 }
 
+function setSeriesDescriptionVisible(isVisible) {
+  const field = bookAdminForm.elements.namedItem("description");
+  const label = field.closest("label");
+  label.hidden = !isVisible;
+  field.disabled = !isVisible;
+}
+
 function resetBookAdminForm() {
   bookAdminForm.reset();
-  setSeriesEditFormState(false);
+  setVolumeFormFieldsVisible(false);
+  setSeriesDescriptionVisible(true);
   adminBookFormMode = "new-story";
-  adminBookFormSeriesKey = "";
+  adminBookFormSeriesId = "";
   bookAdminForm.elements.namedItem("id").value = "";
+  bookAdminForm.elements.namedItem("series_id").value = "";
   bookAdminForm.elements.namedItem("in_stock").checked = true;
   cancelBookEditBtn.hidden = true;
   bookAdminFormTitle.textContent = "Thêm truyện mới";
@@ -1099,10 +1114,12 @@ function resetBookAdminForm() {
 }
 
 function editBookInAdminForm(book) {
-  setSeriesEditFormState(false);
-  adminBookFormMode = "edit";
-  adminBookFormSeriesKey = "";
+  setVolumeFormFieldsVisible(true);
+  setSeriesDescriptionVisible(false);
+  adminBookFormMode = "edit-volume";
+  adminBookFormSeriesId = book.series_id || "";
   bookAdminForm.elements.namedItem("id").value = book.id;
+  bookAdminForm.elements.namedItem("series_id").value = book.series_id || "";
   bookAdminForm.elements.namedItem("title").value = book.title;
   bookAdminForm.elements.namedItem("author").value = book.author || "";
   bookAdminForm.elements.namedItem("publisher").value = book.publisher || "";
@@ -1114,34 +1131,40 @@ function editBookInAdminForm(book) {
   bookAdminForm.elements.namedItem("in_stock").checked = book.in_stock;
   cancelBookEditBtn.hidden = false;
   cancelBookEditBtn.textContent = "Hủy chỉnh sửa";
-  bookAdminFormTitle.textContent = "Chỉnh sửa sách";
-  bookAdminForm.querySelector('button[type="submit"]').textContent = "Lưu thay đổi";
+  bookAdminFormTitle.textContent = "Chỉnh sửa tập";
+  bookAdminForm.querySelector('button[type="submit"]').textContent = "Lưu thay đổi tập";
   bookAdminForm.elements.namedItem("title").focus();
 }
 
-function getAdminSeriesBooks(seriesKey) {
-  return adminCatalogRows.filter((book) =>
-    normalizeText(getSeriesTitle(book.title) || book.title) === seriesKey
+function getAdminSeriesBooks(seriesId) {
+  const series = adminSeriesRows.find((row) => row.id === seriesId);
+  return adminCatalogRows.filter((book) => book.series_id
+    ? book.series_id === seriesId
+    : normalizeText(getSeriesTitle(book.title) || book.title) === (series?.series_key || seriesId)
   );
 }
 
 function startAddingSeriesVolume(group) {
-  const seriesBooks = getAdminSeriesBooks(group.key);
+  const seriesBooks = getAdminSeriesBooks(group.id);
   const sourceBook = seriesBooks[0];
-  if (!sourceBook) return;
-
   const highestVolume = seriesBooks.reduce((highest, book) =>
     Math.max(highest, getVolumeNumber(book.title) || 0), 0
   );
   const nextVolume = highestVolume + 1;
   resetBookAdminForm();
+  setVolumeFormFieldsVisible(true);
+  setSeriesDescriptionVisible(false);
   adminBookFormMode = "new-volume";
+  adminBookFormSeriesId = group.id;
+  bookAdminForm.elements.namedItem("series_id").value = group.id;
   bookAdminForm.elements.namedItem("title").value = `${group.title} - Tập ${nextVolume}`;
-  bookAdminForm.elements.namedItem("author").value = sourceBook.author || "";
-  bookAdminForm.elements.namedItem("publisher").value = sourceBook.publisher || "";
-  bookAdminForm.elements.namedItem("category").value = sourceBook.category || "manga";
-  bookAdminForm.elements.namedItem("price").value = String(sourceBook.price || "");
-  bookAdminForm.elements.namedItem("edition").value = "regular";
+  bookAdminForm.elements.namedItem("author").value = group.author || sourceBook?.author || "";
+  bookAdminForm.elements.namedItem("publisher").value = group.publisher || sourceBook?.publisher || "";
+  bookAdminForm.elements.namedItem("category").value = group.category || sourceBook?.category || "manga";
+  bookAdminForm.elements.namedItem("price").value = sourceBook ? String(sourceBook.price) : "";
+  bookAdminForm.elements.namedItem("edition").value = sourceBook?.edition || "regular";
+  bookAdminForm.elements.namedItem("edition_details").value = "";
+  bookAdminForm.elements.namedItem("description").value = group.description || sourceBook?.description || "";
   bookAdminForm.elements.namedItem("in_stock").checked = true;
   cancelBookEditBtn.hidden = false;
   cancelBookEditBtn.textContent = "Hủy thêm tập";
@@ -1153,18 +1176,14 @@ function startAddingSeriesVolume(group) {
 }
 
 function startEditingSeries(group) {
-  const seriesBooks = getAdminSeriesBooks(group.key);
-  const sourceBook = seriesBooks[0];
-  if (!sourceBook) return;
-
   resetBookAdminForm();
-  setSeriesEditFormState(true);
   adminBookFormMode = "edit-series";
-  adminBookFormSeriesKey = group.key;
+  adminBookFormSeriesId = group.id;
   bookAdminForm.elements.namedItem("title").value = group.title;
-  bookAdminForm.elements.namedItem("author").value = sourceBook.author || "";
-  bookAdminForm.elements.namedItem("publisher").value = sourceBook.publisher || "";
-  bookAdminForm.elements.namedItem("category").value = sourceBook.category || "manga";
+  bookAdminForm.elements.namedItem("author").value = group.author || "";
+  bookAdminForm.elements.namedItem("publisher").value = group.publisher || "";
+  bookAdminForm.elements.namedItem("category").value = group.category || "manga";
+  bookAdminForm.elements.namedItem("description").value = group.description || "";
   cancelBookEditBtn.hidden = false;
   cancelBookEditBtn.textContent = "Hủy chỉnh sửa";
   bookAdminFormTitle.textContent = "Sửa thông tin truyện";
@@ -1174,44 +1193,33 @@ function startEditingSeries(group) {
   bookAdminForm.elements.namedItem("title").focus();
 }
 
-async function saveAdminSeriesDetails(formData, seriesKey) {
+async function saveAdminSeriesDetails(formData, seriesId) {
   const seriesTitle = String(formData.get("title") || "").trim();
   const author = String(formData.get("author") || "").trim();
   const publisher = String(formData.get("publisher") || "").trim();
   const category = String(formData.get("category") || "");
-  const seriesBooks = getAdminSeriesBooks(seriesKey);
+  const description = String(formData.get("description") || "").trim();
   if (!seriesTitle || !author || !publisher) {
     throw new Error("Vui lòng nhập tên truyện, tác giả và nhà xuất bản.");
   }
-  if (seriesTitle.length > 240 || author.length > 160 || publisher.length > 160) {
+  if (seriesTitle.length > 240 || author.length > 160 || publisher.length > 160 || description.length > 2000) {
     throw new Error("Thông tin truyện vượt quá độ dài cho phép.");
   }
-  if (!seriesBooks.length) {
-    throw new Error("Không tìm thấy các tập của truyện. Hãy tải lại danh sách.");
-  }
-
-  const updates = seriesBooks.map((book) => {
-    const oldSeriesTitle = getSeriesTitle(book.title) || book.title;
-    const volumeSuffix = book.title.slice(oldSeriesTitle.length);
-    const title = `${seriesTitle}${volumeSuffix}`;
-    if (title.length > 240) {
-      throw new Error(`Tên tập "${book.title}" sẽ vượt quá 240 ký tự.`);
-    }
-    return { id: book.id, title };
-  });
   const { data, error } = await supabaseClient.rpc("update_book_series", {
-    p_updates: updates,
+    p_series_id: seriesId,
+    p_title: seriesTitle,
     p_author: author,
     p_publisher: publisher,
-    p_category: category
+    p_category: category,
+    p_description: description
   });
   if (error) throw error;
-  return Number(data) || updates.length;
+  return Number(data) || 0;
 }
 
 async function deleteAdminSeries(group) {
-  const seriesBooks = getAdminSeriesBooks(group.key);
-  if (!seriesBooks.length || seriesBooks.some((book) => book.is_active)) {
+  const seriesBooks = getAdminSeriesBooks(group.id);
+  if (seriesBooks.some((book) => book.is_active)) {
     setAdminMessage("Ẩn hết các tập trong truyện trước khi xóa truyện.", true);
     return;
   }
@@ -1224,7 +1232,7 @@ async function deleteAdminSeries(group) {
   let deletedCount;
   try {
     const { data, error } = await supabaseClient.rpc("delete_hidden_book_series", {
-      p_series_title: group.title
+      p_series_id: group.id
     });
     if (error) throw error;
     deletedCount = Number(data) || seriesBooks.length;
@@ -1242,11 +1250,21 @@ async function deleteAdminSeries(group) {
     return;
   }
   setAdminMessage("");
-  showAdminToast(`Đã xóa truyện và ${deletedCount} tập.`);
+  showAdminToast(deletedCount > 0 ? `Đã xóa truyện và ${deletedCount} tập.` : "Đã xóa truyện.");
 }
 
-function renderAdminBookList(rows) {
+function renderAdminBookList(rows, seriesRows = null) {
   adminCatalogRows = rows;
+  adminSeriesRows = seriesRows || groupBooksBySeries(rows).map((group) => ({
+    id: group.key,
+    series_key: group.key,
+    title: group.title,
+    author: group.author,
+    publisher: group.publisher,
+    category: group.category,
+    description: "",
+    books: group.books
+  }));
   applyAdminBookFilters();
 }
 
@@ -1256,31 +1274,52 @@ function applyAdminBookFilters() {
   const category = adminBookCategoryFilter.value;
   const visibility = adminBookVisibilityFilter.value;
   const stock = adminBookStockFilter.value;
-  const filteredRows = adminCatalogRows.filter((book) => {
-    const searchText = normalizeText(`${book.title} ${book.author} ${book.publisher} ${book.id}`);
-    return (!query || searchText.includes(query))
-      && (category === "all" || book.category === category)
-      && (visibility === "all" || (visibility === "active" ? book.is_active : !book.is_active))
-      && (stock === "all" || (stock === "in-stock" ? book.in_stock : !book.in_stock));
-  });
-  const groups = groupBooksBySeries(filteredRows)
+  const groups = adminSeriesRows.map((series) => {
+    const seriesBooks = getAdminSeriesBooks(series.id);
+    const filteredBooks = seriesBooks.filter((book) =>
+      (visibility === "all" || (visibility === "active" ? book.is_active : !book.is_active))
+      && (stock === "all" || (stock === "in-stock" ? book.in_stock : !book.in_stock))
+    );
+    const searchText = normalizeText([
+      series.title,
+      series.author,
+      series.publisher,
+      series.id,
+      ...seriesBooks.map((book) => `${book.title} ${book.author} ${book.publisher} ${book.id}`)
+    ].join(" "));
+    const categoryMatches = category === "all"
+      || series.category === category
+      || seriesBooks.some((book) => book.category === category);
+    if ((query && !searchText.includes(query))
+      || !categoryMatches
+      || (seriesBooks.length > 0 && filteredBooks.length === 0)) {
+      return null;
+    }
+    return {
+      ...series,
+      key: series.id,
+      books: filteredBooks,
+      totalBookCount: seriesBooks.length
+    };
+  }).filter(Boolean)
     .sort((left, right) => left.title.localeCompare(right.title, "vi"));
-  adminBookCount.textContent = `Hiển thị ${filteredRows.length}/${adminCatalogRows.length} tập hoặc phiên bản · ${groups.length} bộ truyện`;
+  const visibleBookCount = groups.reduce((count, group) => count + group.books.length, 0);
+  adminBookCount.textContent = `Hiển thị ${visibleBookCount}/${adminCatalogRows.length} tập hoặc phiên bản · ${groups.length} bộ truyện`;
 
-  if (adminCatalogRows.length === 0 || filteredRows.length === 0) {
+  if (groups.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty-cart";
-    empty.textContent = adminCatalogRows.length === 0
-      ? "Chưa có sách trong danh mục."
+    empty.textContent = adminSeriesRows.length === 0
+      ? "Chưa có truyện trong danh mục."
       : "Không tìm thấy truyện phù hợp với bộ lọc.";
     adminBookList.appendChild(empty);
     return;
   }
 
   groups.forEach((group) => {
-    const seriesBooks = getAdminSeriesBooks(group.key);
+    const seriesBooks = getAdminSeriesBooks(group.id);
     const hasActiveBooks = seriesBooks.some((book) => book.is_active);
-    const isExpanded = expandedAdminSeries.has(group.key);
+    const isExpanded = expandedAdminSeries.has(group.id);
     const series = document.createElement("div");
     series.className = "admin-series-group";
     const header = document.createElement("div");
@@ -1304,8 +1343,8 @@ function applyAdminBookFilters() {
       const shouldExpand = volumeList.hidden;
       volumeList.hidden = !shouldExpand;
       toggleButton.setAttribute("aria-expanded", String(shouldExpand));
-      if (shouldExpand) expandedAdminSeries.add(group.key);
-      else expandedAdminSeries.delete(group.key);
+      if (shouldExpand) expandedAdminSeries.add(group.id);
+      else expandedAdminSeries.delete(group.id);
     });
 
     const groupActions = document.createElement("div");
@@ -1368,7 +1407,7 @@ function applyAdminBookFilters() {
       visibilityButton.textContent = book.is_active ? "Ẩn tập" : "Khôi phục tập";
       visibilityButton.addEventListener("click", async () => {
         const nextActive = !book.is_active;
-        const activeSeriesBooks = getAdminSeriesBooks(group.key).filter((seriesBook) => seriesBook.is_active);
+        const activeSeriesBooks = getAdminSeriesBooks(group.id).filter((seriesBook) => seriesBook.is_active);
         const willHideLastActiveBook = !nextActive && activeSeriesBooks.length === 1;
         const prompt = nextActive
           ? `Khôi phục “${book.title}” về cửa hàng?`
@@ -1400,18 +1439,37 @@ function applyAdminBookFilters() {
       row.append(itemDetails, actions);
       volumeList.appendChild(row);
     });
+    if (group.totalBookCount === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty-cart";
+      empty.textContent = "Truyện chưa có tập nào. Chọn “Thêm tập” để tạo tập đầu tiên.";
+      volumeList.appendChild(empty);
+    } else if (group.books.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty-cart";
+      empty.textContent = "Không có tập phù hợp với trạng thái hoặc bộ lọc hàng.";
+      volumeList.appendChild(empty);
+    }
     series.appendChild(volumeList);
     adminBookList.appendChild(series);
   });
 }
 
 async function refreshAdminCatalog() {
-  const { data, error } = await supabaseClient
-    .from("book_catalog")
-    .select("id, title, author, publisher, category, price, edition, edition_details, description, in_stock, is_active")
-    .order("title");
-  if (error) throw error;
-  renderAdminBookList(data);
+  const [catalogResult, seriesResult] = await Promise.all([
+    supabaseClient
+      .from("book_catalog")
+      .select("id, series_id, title, author, publisher, category, price, edition, edition_details, description, in_stock, is_active")
+      .order("title"),
+    supabaseClient
+      .from("book_series")
+      .select("id, series_key, title, author, publisher, category, description")
+      .order("title")
+  ]);
+  if (catalogResult.error) throw catalogResult.error;
+  if (seriesResult.error) throw seriesResult.error;
+  const data = catalogResult.data || [];
+  renderAdminBookList(data, seriesResult.data || []);
   const activeRows = data.filter((book) => book.is_active);
   renderCatalogRows(activeRows);
 }
@@ -1747,21 +1805,45 @@ bookAdminForm.addEventListener("submit", async (event) => {
   if (!supabaseClient || !currentUser) return;
   const formData = new FormData(bookAdminForm);
   const formMode = adminBookFormMode;
-  const seriesKey = adminBookFormSeriesKey;
+  const seriesId = adminBookFormSeriesId;
   const existingId = String(formData.get("id") || "");
   const submitButton = bookAdminForm.querySelector('button[type="submit"]');
   let writeCompleted = false;
-  const itemLabel = formMode === "edit-series" ? "thông tin truyện" : "tập";
+  const itemLabel = formMode === "new-story" || formMode === "edit-series"
+    ? "thông tin truyện"
+    : "tập";
   submitButton.disabled = true;
-  setAdminMessage(formMode === "edit-series" ? "Đang lưu thông tin truyện..." : "Đang lưu sách...");
+  setAdminMessage(itemLabel === "thông tin truyện" ? "Đang lưu thông tin truyện..." : "Đang lưu tập...");
   try {
     let successMessage;
     if (formMode === "edit-series") {
-      const updatedCount = await saveAdminSeriesDetails(formData, seriesKey);
+      await saveAdminSeriesDetails(formData, seriesId);
       writeCompleted = true;
       resetBookAdminForm();
       await refreshAdminCatalog();
-      successMessage = `Đã cập nhật thông tin truyện cho ${updatedCount} tập.`;
+      successMessage = "Đã cập nhật thông tin truyện.";
+    } else if (formMode === "new-story") {
+      const series = {
+        id: createSeriesId(),
+        title: String(formData.get("title") || "").trim(),
+        author: String(formData.get("author") || "").trim(),
+        publisher: String(formData.get("publisher") || "").trim(),
+        category: String(formData.get("category") || ""),
+        description: String(formData.get("description") || "").trim()
+      };
+      if (!series.title || !series.author || !series.publisher) {
+        throw new Error("Vui lòng nhập tên truyện, tác giả và nhà xuất bản.");
+      }
+      if (series.title.length > 240 || series.author.length > 160
+        || series.publisher.length > 160 || series.description.length > 2000) {
+        throw new Error("Thông tin truyện vượt quá độ dài cho phép.");
+      }
+      const { error } = await supabaseClient.from("book_series").insert(series);
+      if (error) throw error;
+      writeCompleted = true;
+      resetBookAdminForm();
+      await refreshAdminCatalog();
+      successMessage = "Đã thêm truyện mới. Chọn “Thêm tập” trong danh sách để tạo tập đầu tiên.";
     } else {
       const price = Number(formData.get("price"));
       if (!Number.isSafeInteger(price) || price <= 0) {
@@ -1769,6 +1851,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
       }
       const book = {
         id: existingId || createBookId(),
+        series_id: seriesId,
         title: String(formData.get("title")).trim(),
         author: String(formData.get("author")).trim(),
         publisher: String(formData.get("publisher")).trim(),
@@ -1776,13 +1859,16 @@ bookAdminForm.addEventListener("submit", async (event) => {
         price,
         edition: String(formData.get("edition")),
         edition_details: String(formData.get("edition_details") || "").trim(),
-        description: String(formData.get("description") || "").trim(),
+        description: adminSeriesRows.find((series) => series.id === seriesId)?.description || "",
         in_stock: bookAdminForm.elements.namedItem("in_stock").checked,
         is_active: true,
         updated_at: new Date().toISOString()
       };
       if (!book.title || !book.author || !book.publisher) {
         throw new Error("Vui lòng nhập tên sách, tác giả và nhà xuất bản.");
+      }
+      if (!book.series_id) {
+        throw new Error("Không xác định được truyện của tập này. Hãy tải lại danh sách.");
       }
       const { error } = await supabaseClient.from("book_catalog").upsert(book, { onConflict: "id" });
       if (error) throw error;
@@ -1791,7 +1877,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
       await refreshAdminCatalog();
       successMessage = existingId
         ? "Đã cập nhật tập."
-        : formMode === "new-volume" ? "Đã thêm tập mới." : "Đã thêm truyện mới.";
+        : "Đã thêm tập mới.";
     }
     setAdminMessage("");
     showAdminToast(successMessage);

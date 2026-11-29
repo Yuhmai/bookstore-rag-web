@@ -257,9 +257,10 @@
       <form id="book-admin-form" class="admin-form">
         <div class="admin-form-heading admin-form-wide">
           <h3 id="book-admin-form-title">Thêm truyện mới</h3>
-          <p>Muốn thêm tập cho truyện có sẵn? Mở truyện trong danh sách bên dưới rồi chọn “Thêm tập mới”.</p>
+          <p>Muốn thêm tập cho truyện có sẵn? Mở truyện trong danh sách bên dưới rồi chọn “Thêm tập”.</p>
         </div>
         <input name="id" type="hidden" />
+        <input name="series_id" type="hidden" />
         <label class="admin-series-shared">Tên sách / truyện
           <input name="title" type="text" maxlength="240" placeholder="Ví dụ: Conan" required />
         </label>
@@ -283,7 +284,7 @@
           </select>
         </label>
         <label class="admin-form-wide admin-volume-only">Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" /></label>
-        <label class="admin-form-wide admin-volume-only">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
+        <label class="admin-form-wide admin-series-shared">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
         <label class="admin-stock-toggle admin-volume-only"><input name="in_stock" type="checkbox" checked /> Còn hàng</label>
         <div class="admin-form-actions">
           <button class="place-order-btn" type="submit">Thêm truyện mới</button>

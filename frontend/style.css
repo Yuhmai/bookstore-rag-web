@@ -1019,7 +1019,8 @@ body {
   font-size: 0.9rem;
 }
 
-.admin-form .admin-volume-only[hidden] {
+.admin-form .admin-volume-only[hidden],
+.admin-form .admin-series-shared[hidden] {
   display: none;
 }
 
