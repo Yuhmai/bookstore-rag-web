@@ -255,10 +255,14 @@
       </div>
       <p id="admin-status" class="account-message" role="status" aria-live="polite"></p>
       <form id="book-admin-form" class="admin-form">
+        <div class="admin-form-heading admin-form-wide">
+          <h3 id="book-admin-form-title">Thêm truyện mới</h3>
+          <p>Muốn thêm tập cho truyện có sẵn? Mở truyện trong danh sách bên dưới rồi chọn “Thêm tập mới”.</p>
+        </div>
         <input name="id" type="hidden" />
         <label>Tên sách
-          <input name="title" type="text" maxlength="240" placeholder="Ví dụ: Conan - Tập 101" required />
-          <small class="admin-field-hint">Dùng cùng tên truyện và ghi “- Tập số” để các tập được gom chung.</small>
+          <input name="title" type="text" maxlength="240" placeholder="Ví dụ: Conan" required />
+          <small class="admin-field-hint">Với truyện nhiều tập, các tập cùng tên truyện sẽ được tự động gom chung.</small>
         </label>
         <label>Tác giả<input name="author" type="text" maxlength="160" required /></label>
         <label>Nhà xuất bản<input name="publisher" type="text" maxlength="160" required /></label>
@@ -283,7 +287,7 @@
         <label class="admin-form-wide">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
         <label class="admin-stock-toggle"><input name="in_stock" type="checkbox" checked /> Còn hàng</label>
         <div class="admin-form-actions">
-          <button class="place-order-btn" type="submit">Lưu sách</button>
+          <button class="place-order-btn" type="submit">Thêm truyện mới</button>
           <button id="cancel-book-edit-btn" class="clear-cart-btn" type="button" hidden>Hủy chỉnh sửa</button>
         </div>
       </form>

@@ -956,8 +956,8 @@ body {
 }
 
 .admin-dialog {
-  width: min(920px, 100%);
-  max-height: min(92vh, 900px);
+  width: min(1240px, 100%);
+  max-height: min(96vh, 1100px);
   overflow-y: auto;
   border-radius: 14px;
   background: #fff;
@@ -1046,6 +1046,23 @@ body {
 .admin-form-wide,
 .admin-form-actions {
   grid-column: 1 / -1;
+}
+
+.admin-form-heading {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 4px;
+}
+
+.admin-form-heading h3 {
+  color: #1f2937;
+  font-size: 1.08rem;
+}
+
+.admin-form-heading p {
+  color: #64748b;
+  font-size: 0.88rem;
+  line-height: 1.45;
 }
 
 .admin-stock-toggle {
@@ -1245,6 +1262,28 @@ body {
 
 .admin-series-group[open] > .admin-series-summary {
   border-bottom: 1px solid #e2e8f0;
+}
+
+.admin-series-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 12px 0;
+}
+
+.admin-series-add-volume {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 7px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-series-add-volume:hover {
+  background: #dbeafe;
 }
 
 .admin-series-volume-list {

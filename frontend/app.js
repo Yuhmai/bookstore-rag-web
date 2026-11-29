@@ -67,6 +67,7 @@ const adminCloseBtn = document.getElementById("admin-close-btn");
 const adminStatus = document.getElementById("admin-status");
 const adminToast = document.getElementById("admin-toast");
 const bookAdminForm = document.getElementById("book-admin-form");
+const bookAdminFormTitle = document.getElementById("book-admin-form-title");
 const adminBookList = document.getElementById("admin-book-list");
 const cancelBookEditBtn = document.getElementById("cancel-book-edit-btn");
 const downloadBookTemplateBtn = document.getElementById("download-book-template-btn");
@@ -85,6 +86,7 @@ const adminBookCount = document.getElementById("admin-book-count");
 let pendingBookImports = [];
 let adminToastDismissTimer = null;
 let adminToastHideTimer = null;
+let adminBookFormMode = "new-story";
 
 let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
@@ -1074,13 +1076,17 @@ function downloadBookImportTemplate() {
 
 function resetBookAdminForm() {
   bookAdminForm.reset();
+  adminBookFormMode = "new-story";
   bookAdminForm.elements.namedItem("id").value = "";
   bookAdminForm.elements.namedItem("in_stock").checked = true;
   cancelBookEditBtn.hidden = true;
-  bookAdminForm.querySelector('button[type="submit"]').textContent = "Thêm sách";
+  bookAdminFormTitle.textContent = "Thêm truyện mới";
+  bookAdminForm.querySelector('button[type="submit"]').textContent = "Thêm truyện mới";
+  cancelBookEditBtn.textContent = "Hủy chỉnh sửa";
 }
 
 function editBookInAdminForm(book) {
+  adminBookFormMode = "edit";
   bookAdminForm.elements.namedItem("id").value = book.id;
   bookAdminForm.elements.namedItem("title").value = book.title;
   bookAdminForm.elements.namedItem("author").value = book.author || "";
@@ -1092,7 +1098,38 @@ function editBookInAdminForm(book) {
   bookAdminForm.elements.namedItem("description").value = book.description || "";
   bookAdminForm.elements.namedItem("in_stock").checked = book.in_stock;
   cancelBookEditBtn.hidden = false;
+  cancelBookEditBtn.textContent = "Hủy chỉnh sửa";
+  bookAdminFormTitle.textContent = "Chỉnh sửa sách";
   bookAdminForm.querySelector('button[type="submit"]').textContent = "Lưu thay đổi";
+  bookAdminForm.elements.namedItem("title").focus();
+}
+
+function startAddingSeriesVolume(group) {
+  const seriesBooks = adminCatalogRows.filter((book) =>
+    normalizeText(getSeriesTitle(book.title) || book.title) === group.key
+  );
+  const sourceBook = seriesBooks[0];
+  if (!sourceBook) return;
+
+  const highestVolume = seriesBooks.reduce((highest, book) =>
+    Math.max(highest, getVolumeNumber(book.title) || 0), 0
+  );
+  const nextVolume = highestVolume + 1;
+  resetBookAdminForm();
+  adminBookFormMode = "new-volume";
+  bookAdminForm.elements.namedItem("title").value = `${group.title} - Tập ${nextVolume}`;
+  bookAdminForm.elements.namedItem("author").value = sourceBook.author || "";
+  bookAdminForm.elements.namedItem("publisher").value = sourceBook.publisher || "";
+  bookAdminForm.elements.namedItem("category").value = sourceBook.category || "manga";
+  bookAdminForm.elements.namedItem("price").value = String(sourceBook.price || "");
+  bookAdminForm.elements.namedItem("edition").value = "regular";
+  bookAdminForm.elements.namedItem("in_stock").checked = true;
+  cancelBookEditBtn.hidden = false;
+  cancelBookEditBtn.textContent = "Hủy thêm tập";
+  bookAdminFormTitle.textContent = `Thêm tập mới cho ${group.title}`;
+  bookAdminForm.querySelector('button[type="submit"]').textContent = "Thêm tập mới";
+  setAdminMessage("");
+  bookAdminForm.scrollIntoView({ behavior: "smooth", block: "start" });
   bookAdminForm.elements.namedItem("title").focus();
 }
 
@@ -1149,6 +1186,16 @@ function applyAdminBookFilters() {
     groupInfo.textContent = `${group.books.length} tập/phiên bản · ${groupCategories.join(", ")}`;
     summary.append(title, groupInfo);
     series.appendChild(summary);
+
+    const groupActions = document.createElement("div");
+    groupActions.className = "admin-series-actions";
+    const addVolumeButton = document.createElement("button");
+    addVolumeButton.type = "button";
+    addVolumeButton.className = "admin-series-add-volume";
+    addVolumeButton.textContent = "Thêm tập mới";
+    addVolumeButton.addEventListener("click", () => startAddingSeriesVolume(group));
+    groupActions.appendChild(addVolumeButton);
+    series.appendChild(groupActions);
 
     const volumeList = document.createElement("div");
     volumeList.className = "admin-series-volume-list";
@@ -1566,6 +1613,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
   }
 
   const existingId = String(formData.get("id") || "");
+  const formMode = adminBookFormMode;
   const id = existingId || createBookId();
   const book = {
     id,
@@ -1595,7 +1643,10 @@ bookAdminForm.addEventListener("submit", async (event) => {
     resetBookAdminForm();
     await refreshAdminCatalog();
     setAdminMessage("");
-    showAdminToast(existingId ? "Đã cập nhật sách." : "Đã thêm sách mới.");
+    const successMessage = existingId
+      ? "Đã cập nhật sách."
+      : formMode === "new-volume" ? "Đã thêm tập mới." : "Đã thêm truyện mới.";
+    showAdminToast(successMessage);
   } catch (error) {
     console.error("Không thể lưu sản phẩm:", error);
     setAdminMessage(`Không thể lưu sách: ${error.message}`, true);
