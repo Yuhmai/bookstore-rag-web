@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhà Sách Trực Tuyến - Trợ Lý AI Tư Vấn Sách & Truyện</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Thanh điều hướng -->
+  <header class="navbar">
+    <div class="container nav-content">
+      <div class="logo">📚 Yuhmai BookStore</div>
+      <nav class="nav-links" aria-label="Điều hướng chính">
+        <a id="nav-home-link" href="#home-page" class="active">Trang chủ</a>
+        <a id="nav-catalog-link" href="#category-page">Danh mục</a>
+      </nav>
+      <button id="admin-toggle-btn" class="account-toggle-btn" type="button" hidden>Quản lý sách</button>
+      <button id="account-toggle-btn" class="account-toggle-btn" type="button">Đăng nhập</button>
+      <button id="cart-toggle-btn" class="cart-toggle-btn" aria-controls="cart-panel" aria-expanded="false">
+        🛒 Giỏ hàng <span id="cart-count" class="cart-count">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div id="home-page" class="home-page">
+    <div class="container">
+      <section id="featured-carousel" class="featured-carousel" role="region" aria-roledescription="carousel" aria-label="Sách nổi bật" tabindex="-1">
+        <div class="featured-viewport">
+          <div id="featured-track" class="featured-track" aria-live="off"></div>
+        </div>
+        <button id="featured-previous" class="featured-arrow featured-arrow-previous" type="button" aria-label="Sách trước">
+          <span aria-hidden="true">‹</span>
+        </button>
+        <button id="featured-next" class="featured-arrow featured-arrow-next" type="button" aria-label="Sách tiếp theo">
+          <span aria-hidden="true">›</span>
+        </button>
+        <div id="featured-pagination" class="featured-pagination" aria-label="Chọn sách nổi bật"></div>
+      </section>
+      <section class="home-books" aria-label="Sách nổi bật tại cửa hàng">
+        <h2 class="section-title">Sách Nổi Bật Tại Cửa Hàng</h2>
+        <div id="home-book-grid" class="book-grid"></div>
+      </section>
+    </div>
+    </div>
+
+  <section class="container category-page" id="category-page" hidden>
+    <div class="catalog-layout">
+      <aside class="category-sidebar" aria-label="Danh mục sách">
+        <button id="category-list-toggle" class="category-list-toggle" type="button" aria-expanded="true" aria-controls="category-sidebar-list">
+          Danh sách danh mục <span aria-hidden="true"></span>
+        </button>
+        <ul id="category-sidebar-list" class="category-sidebar-list">
+          <li><a href="#category-page" data-category="all" class="active">Tất cả sách</a></li>
+          <li><a href="#category-page" data-category="manga-lightnovel">Manga & Light Novel</a></li>
+          <li><a href="#category-page" data-category="detective">Tiểu thuyết Trinh thám</a></li>
+        </ul>
+      </aside>
+      <section class="catalog-content" aria-label="Danh sách sách">
+        <div class="catalog-toolbar">
+          <label class="search-field">
+            <span class="sr-only">Tìm sách</span>
+            <input id="book-search" type="search" placeholder="Tìm theo tên sách..." />
+          </label>
+          <label class="author-search-field">
+            <span class="sr-only">Tìm theo tên tác giả</span>
+            <input id="author-search" type="search" placeholder="Tìm theo tên tác giả..." />
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo phiên bản</span>
+            <select id="edition-filter">
+              <option value="all">Tất cả phiên bản</option>
+              <option value="regular">Bản thường</option>
+              <option value="special">Bản đặc biệt</option>
+              <option value="limited">Bản giới hạn</option>
+              <option value="boxset">Boxset</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo tình trạng hàng</span>
+            <select id="stock-filter">
+              <option value="all">Tất cả tình trạng</option>
+              <option value="in-stock">Còn hàng</option>
+              <option value="out-of-stock">Hết hàng</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Sắp xếp sách</span>
+            <select id="sort-books">
+              <option value="featured">Nổi bật</option>
+              <option value="price-asc">Giá thấp đến cao</option>
+              <option value="price-desc">Giá cao đến thấp</option>
+              <option value="title-asc">Tên A–Z</option>
+            </select>
+          </label>
+          <span id="results-count" class="results-count" aria-live="polite"></span>
+        </div>
+        <p id="catalog-status" class="catalog-status" role="status" aria-live="polite"></p>
+        <div class="book-grid">
+          <article class="book-card" data-id="book_01" data-category="manga" data-edition="regular" data-edition-details="Bản Thường (Tặng kèm Bookmark)" data-price="30000" data-stock="true" data-search="Jujutsu Kaisen Vol. 20 Manga Hành động Phép thuật trường học Shounen U tối Cuộc chiến sinh tử tại Căn cứ Sendai thuộc Tử Diệt Hồi Du Yuta Okkotsu thuật sư cổ đại">
+            <h3>Chú Thuật Hồi Chiến - Tập 20</h3>
+            <p class="author">Tác giả: Gege Akutami</p>
+            <span class="badge">NXB Kim Đồng</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Chú Thuật Hồi Chiến - Tập 20">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_02" data-category="detective" data-edition="regular" data-edition-details="Bản Thường" data-price="25000" data-stock="true" data-search="Thám Tử Lừng Danh Conan Tập 100 Detective Conan Manga Trinh thám phá án suy luận Aoyama Gosho">
+            <h3>Thám Tử Lừng Danh Conan - Tập 100</h3>
+            <p class="author">Tác giả: Gosho Aoyama</p>
+            <span class="badge">NXB Kim Đồng</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Thám Tử Lừng Danh Conan - Tập 100">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_03" data-category="lightnovel" data-edition="regular" data-edition-details="Bản Thường" data-price="115000" data-stock="true" data-search="Về Chuyện Tôi Chuyển Sinh Thành Slime Tập 5 Tensei Shitara Slime Datta Ken Light Novel Isekai Chuyển sinh Giả tưởng Phiêu lưu Rimuru Fuse">
+            <h3>Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5</h3>
+            <p class="author">Tác giả: Fuse</p>
+            <span class="badge">Skybooks</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_04" data-category="boxset" data-edition="boxset special" data-edition-details="Hộp cứng + 7 Postcard + Sổ tay" data-price="245000" data-stock="true" data-search="Koe no Katachi Manga Học đường Tâm lý Tình cảm Chữa lành chuộc lỗi tình bạn thấu cảm Ishida Nishimiya khiếm thính">
+            <h3>Dáng Hình Thanh Âm (Boxset 7 Tập)</h3>
+            <p class="author">Tác giả: Yoshitoki Oima</p>
+            <span class="badge">NXB Trẻ</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Dáng Hình Thanh Âm">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_05" data-category="manga" data-edition="regular" data-edition-details="Bản Thường (Kèm Thẻ Anya)" data-price="25000" data-stock="false" data-search="Spy x Family Vol. 12 Gia đình điệp viên Manga Hài hước Hành động Gia đình Học đường Twilight Anya nữ sát thủ ngoại cảm">
+            <h3>Spy x Family - Tập 12</h3>
+            <p class="author">Tác giả: Tatsuya Endo</p>
+            <span class="badge">NXB Kim Đồng</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Spy x Family - Tập 12">Xem chi tiết</button>
+          </article>
+        </div>
+        <p id="no-results" class="no-results" hidden>Không tìm thấy truyện phù hợp. Hãy thử từ khóa hoặc danh mục khác.</p>
+      </section>
+    </div>
+  </section>
+  </main>
+
+  <div id="book-details-backdrop" class="account-backdrop" hidden>
+    <section class="book-details-dialog" role="dialog" aria-modal="true" aria-labelledby="book-details-title">
+      <div class="account-header">
+        <h2 id="book-details-title">Chi tiết truyện</h2>
+        <button id="book-details-close-btn" class="cart-close-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div class="book-details-content">
+        <p id="book-details-author" class="author"></p>
+        <p id="book-details-publisher" class="book-details-publisher"></p>
+        <label class="book-variant-label" for="book-variant-select">Chọn tập / phiên bản
+          <select id="book-variant-select"></select>
+        </label>
+        <p id="book-details-description" class="book-details-description"></p>
+        <p id="book-details-price" class="book-details-price"></p>
+        <p id="book-details-stock" class="book-details-stock" role="status"></p>
+        <p id="book-details-message" class="book-details-message" role="status" aria-live="polite"></p>
+        <button id="book-details-add-btn" class="add-to-cart" type="button">Thêm vào giỏ hàng</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="cart-backdrop" class="cart-backdrop" hidden></div>
+  <aside id="cart-panel" class="cart-panel" aria-labelledby="cart-title" aria-hidden="true" aria-modal="true" role="dialog">
+    <div class="cart-header">
+      <h2 id="cart-title">Giỏ hàng của bạn</h2>
+      <button id="cart-close-btn" class="cart-close-btn" aria-label="Đóng giỏ hàng">✕</button>
+    </div>
+    <div id="cart-items" class="cart-items"></div>
+    <div class="cart-footer">
+      <div class="cart-total"><span>Tạm tính</span><strong id="cart-total">0 VNĐ</strong></div>
+      <button id="place-order-btn" class="place-order-btn" type="button">Tạo đơn đặt hàng</button>
+      <p class="cart-status" id="cart-status" role="status" aria-live="polite"></p>
+      <button id="clear-cart-btn" class="clear-cart-btn">Xóa giỏ hàng</button>
+      <p>Đơn hàng sẽ chờ cửa hàng xác nhận; website chưa tích hợp thanh toán trực tuyến.</p>
+    </div>
+  </aside>
+
+  <div id="account-backdrop" class="account-backdrop" hidden>
+    <section class="account-dialog" role="dialog" aria-modal="true" aria-labelledby="account-title">
+      <div class="account-header">
+        <h2 id="account-title">Tài khoản</h2>
+        <button id="account-close-btn" class="cart-close-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <p id="account-message" class="account-message" role="status" aria-live="polite"></p>
+      <div id="auth-forms">
+        <form id="sign-in-form" class="account-form">
+          <h3>Đăng nhập</h3>
+          <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+          <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label>
+          <button class="place-order-btn" type="submit">Đăng nhập</button>
+          <button id="show-sign-up-btn" class="text-button" type="button">Chưa có tài khoản? Đăng ký</button>
+        </form>
+        <form id="sign-up-form" class="account-form" hidden>
+          <h3>Tạo tài khoản</h3>
+          <label>Họ tên<input name="full_name" type="text" autocomplete="name" maxlength="120" required /></label>
+          <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+          <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="8" required /></label>
+          <button class="place-order-btn" type="submit">Đăng ký</button>
+          <button id="show-sign-in-btn" class="text-button" type="button">Đã có tài khoản? Đăng nhập</button>
+        </form>
+      </div>
+      <div id="account-details" hidden>
+        <form id="profile-form" class="account-form">
+          <h3>Thông tin nhận hàng</h3>
+          <label>Họ tên<input name="full_name" type="text" autocomplete="name" maxlength="120" required /></label>
+          <label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" maxlength="30" required /></label>
+          <label>Địa chỉ<input name="address" type="text" autocomplete="street-address" maxlength="300" required /></label>
+          <button class="place-order-btn" type="submit">Lưu hồ sơ</button>
+        </form>
+        <section class="order-history">
+          <h3>Lịch sử đơn hàng</h3>
+          <div id="order-history-list"></div>
+        </section>
+        <button id="sign-out-btn" class="clear-cart-btn" type="button">Đăng xuất</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="admin-backdrop" class="account-backdrop" hidden>
+    <section class="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+      <div class="account-header">
+        <h2 id="admin-title">Quản lý sách</h2>
+        <button id="admin-close-btn" class="cart-close-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <p id="admin-status" class="account-message" role="status" aria-live="polite"></p>
+      <form id="book-admin-form" class="admin-form">
+        <input name="id" type="hidden" />
+        <label>Tên sách
+          <input name="title" type="text" maxlength="240" placeholder="Ví dụ: Conan - Tập 101" required />
+          <small class="admin-field-hint">Dùng cùng tên truyện và ghi “- Tập số” để các tập được gom chung.</small>
+        </label>
+        <label>Tác giả<input name="author" type="text" maxlength="160" required /></label>
+        <label>Nhà xuất bản<input name="publisher" type="text" maxlength="160" required /></label>
+        <label>Danh mục
+          <select name="category" required>
+            <option value="manga">Manga</option>
+            <option value="lightnovel">Light Novel</option>
+            <option value="detective">Trinh thám</option>
+            <option value="boxset">Boxset</option>
+          </select>
+        </label>
+        <label>Giá (VNĐ)<input name="price" type="number" min="1" step="1" required /></label>
+        <label>Phiên bản
+          <select name="edition" required>
+            <option value="regular">Bản thường</option>
+            <option value="special">Bản đặc biệt</option>
+            <option value="limited">Bản giới hạn</option>
+            <option value="boxset special">Boxset đặc biệt</option>
+          </select>
+        </label>
+        <label class="admin-form-wide">Quà tặng / chi tiết phiên bản<input name="edition_details" type="text" maxlength="300" /></label>
+        <label class="admin-form-wide">Mô tả<textarea name="description" rows="3" maxlength="2000"></textarea></label>
+        <label class="admin-stock-toggle"><input name="in_stock" type="checkbox" checked /> Còn hàng</label>
+        <div class="admin-form-actions">
+          <button class="place-order-btn" type="submit">Lưu sách</button>
+          <button id="cancel-book-edit-btn" class="clear-cart-btn" type="button" hidden>Hủy chỉnh sửa</button>
+        </div>
+      </form>
+      <div id="admin-book-list" class="admin-book-list"></div>
+      <p class="admin-note">Xóa sẽ ẩn sách khỏi cửa hàng nhưng vẫn giữ dữ liệu đơn hàng cũ.</p>
+    </section>
+  </div>
+
+  <!-- Nút mở khung Chat nổi góc phải -->
+  <button id="chat-toggle-btn" class="chat-toggle-btn" title="Chat với Thủ thư AI">
+    💬 Tư vấn sách AI
+  </button>
+
+  <!-- Khung Chat Widget -->
+  <div id="chat-widget" class="chat-widget hidden">
+    <div class="chat-header">
+      <div>
+        <strong>🤖 Thủ thư AI - Tư vấn 24/7</strong>
+        <span class="status-dot">● Trực tuyến</span>
+      </div>
+      <button id="chat-close-btn" class="close-btn">✕</button>
+    </div>
+
+    <div id="chat-messages" class="chat-messages">
+      <div class="message bot">
+        Xin chào! Mình là <strong>Thủ thư AI</strong>. Bạn đang tìm truyện theo thể loại, cốt truyện hay muốn kiểm tra quà tặng kèm của phiên bản đặc biệt nào?
+      </div>
+    </div>
+
+    <!-- Nút gợi ý câu hỏi nhanh -->
+    <div class="quick-prompts">
+      <button onclick="sendQuickPrompt('Tìm truyện trinh thám có tặng Standee')">🔍 Trinh thám tặng Standee</button>
+      <button onclick="sendQuickPrompt('Có manga phép thuật trường học nào u tối không?')">⚡ Manga phép thuật u tối</button>
+      <button onclick="sendQuickPrompt('Spy x Family tập 12 còn hàng không?')">📦 Kiểm tra Spy x Family 12</button>
+    </div>
+
+    <div class="chat-input-area">
+      <input type="text" id="user-input" placeholder="Nhập câu hỏi tìm sách của bạn..." />
+      <button id="send-btn">Gửi</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
