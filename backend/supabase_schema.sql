@@ -108,6 +108,9 @@ begin
   if v_key = '' then
     v_key := btrim(regexp_replace(v_original, '[^[:alnum:]]+', ' ', 'g'));
   end if;
+  if v_key = 'spy x family' then
+    v_key := 'spy x family gia dinh diep vien';
+  end if;
   return v_key;
 end;
 $$;
@@ -179,6 +182,9 @@ set search_path = ''
 as $$
 begin
   new.title := btrim(coalesce(new.title, ''));
+  if lower(new.title) = 'spy x family' then
+    new.title := 'Spy x Family - Gia Đình Điệp Viên';
+  end if;
   new.series_key := public.book_series_key(new.title);
   if new.series_key = '' then
     raise exception 'Tên truyện không hợp lệ.';
@@ -237,6 +243,10 @@ begin
     raise exception 'Bạn không có quyền thêm tập truyện.';
   end if;
 
+  if lower(btrim(public.book_series_title(new.title))) = 'spy x family' then
+    new.title := 'Spy x Family - Gia Đình Điệp Viên'
+      || substring(new.title from char_length(public.book_series_title(new.title)) + 1);
+  end if;
   v_series_key := public.book_series_key(new.title);
   if v_series_key = '' then
     raise exception 'Tên truyện không hợp lệ.';
@@ -363,7 +373,7 @@ values
   ('book_02', 'Thám Tử Lừng Danh Conan - Tập 100', 'Gosho Aoyama', 'NXB Kim Đồng', 'detective', 25000, 'regular', 'Bản Thường', 'Conan cùng những người bạn tiếp tục đối mặt với các vụ án mới và vận dụng khả năng suy luận để tìm ra sự thật.', true, true),
   ('book_03', 'Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5', 'Fuse', 'Skybooks', 'lightnovel', 115000, 'regular', 'Bản Thường', 'Trong lúc Rimuru vắng mặt, Tempest nhận tin một nhóm người có vũ trang đang tiến đến.', true, true),
   ('book_04', 'Dáng Hình Thanh Âm (Boxset 7 Tập)', 'Yoshitoki Oima', 'NXB Trẻ', 'boxset', 245000, 'boxset special', 'Hộp cứng + 7 Postcard + Sổ tay', 'Câu chuyện về sự chuộc lỗi, tình bạn và sự thấu cảm giữa Ishida và Nishimiya.', true, true),
-  ('book_05', 'Spy x Family - Tập 12', 'Tatsuya Endo', 'NXB Kim Đồng', 'manga', 25000, 'regular', 'Bản Thường (Kèm Thẻ Anya)', 'Twilight lập một gia đình giả với nữ sát thủ và cô bé ngoại cảm Anya.', false, true)
+  ('book_05', 'Spy x Family - Gia Đình Điệp Viên - Tập 12', 'Tatsuya Endo', 'NXB Kim Đồng', 'manga', 25000, 'regular', 'Bản Thường (Kèm Thẻ Anya)', 'Twilight lập một gia đình giả với nữ sát thủ và cô bé ngoại cảm Anya.', false, true)
 on conflict (id) do update
   set author = case when book_catalog.author = '' then excluded.author else book_catalog.author end,
       publisher = case when book_catalog.publisher = '' then excluded.publisher else book_catalog.publisher end,
@@ -372,6 +382,57 @@ on conflict (id) do update
       edition_details = case when book_catalog.author = '' then excluded.edition_details else book_catalog.edition_details end,
       description = case when book_catalog.author = '' then excluded.description else book_catalog.description end,
       updated_at = now();
+
+do $$
+declare
+  v_legacy_series_id text;
+  v_canonical_series_id text;
+begin
+  update public.book_series
+    set title = 'Spy x Family - Gia Đình Điệp Viên'
+    where series_key = 'spy x family gia dinh diep vien'
+      and lower(btrim(title)) = 'spy x family';
+
+  select id
+    into v_legacy_series_id
+    from public.book_series
+    where series_key = 'spy x family';
+  select id
+    into v_canonical_series_id
+    from public.book_series
+    where series_key = 'spy x family gia dinh diep vien';
+
+  if v_legacy_series_id is not null then
+    if v_canonical_series_id is null then
+      update public.book_series
+        set title = 'Spy x Family - Gia Đình Điệp Viên'
+        where id = v_legacy_series_id;
+      v_canonical_series_id := v_legacy_series_id;
+    else
+      update public.book_catalog as books
+        set title = 'Spy x Family - Gia Đình Điệp Viên'
+              || substring(
+                books.title
+                from char_length(public.book_series_title(books.title)) + 1
+              ),
+            series_id = v_canonical_series_id
+        where books.series_id = v_legacy_series_id;
+      delete from public.book_series where id = v_legacy_series_id;
+    end if;
+  end if;
+
+  if v_canonical_series_id is not null then
+    update public.book_catalog as books
+      set title = 'Spy x Family - Gia Đình Điệp Viên'
+            || substring(
+              books.title
+              from char_length(public.book_series_title(books.title)) + 1
+            )
+      where books.series_id = v_canonical_series_id
+        and lower(btrim(public.book_series_title(books.title))) = 'spy x family';
+  end if;
+end;
+$$;
 
 create table if not exists public.cart_items (
   user_id uuid not null references auth.users (id) on delete cascade,
