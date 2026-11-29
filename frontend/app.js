@@ -63,8 +63,11 @@ const profileForm = document.getElementById("profile-form");
 const orderHistoryList = document.getElementById("order-history-list");
 const signOutBtn = document.getElementById("sign-out-btn");
 const adminToggleBtn = document.getElementById("admin-toggle-btn");
+const adminBannerToggleBtn = document.getElementById("admin-banner-toggle-btn");
 const adminBackdrop = document.getElementById("admin-backdrop");
 const adminCloseBtn = document.getElementById("admin-close-btn");
+const adminBannerBackdrop = document.getElementById("admin-banner-backdrop");
+const adminBannerCloseBtn = document.getElementById("admin-banner-close-btn");
 const adminStatus = document.getElementById("admin-status");
 const adminToast = document.getElementById("admin-toast");
 const adminBannerStatus = document.getElementById("admin-banner-status");
@@ -1069,11 +1072,13 @@ async function loadOrderHistory() {
 
 async function updateAdminVisibility() {
   adminToggleBtn.hidden = true;
+  adminBannerToggleBtn.hidden = true;
   if (!supabaseClient || !currentUser) return false;
   const { data, error } = await supabaseClient.rpc("is_admin");
   if (error) throw error;
   const isAdmin = data === true;
   adminToggleBtn.hidden = !isAdmin;
+  adminBannerToggleBtn.hidden = !isAdmin;
   return isAdmin;
 }
 
@@ -2146,25 +2151,49 @@ async function refreshAdminCatalog() {
 }
 
 async function openAdminPanel() {
+  adminBannerBackdrop.hidden = true;
   adminBackdrop.hidden = false;
   adminCloseBtn.focus();
   if (!currentUser) {
     setAdminMessage("Bạn cần đăng nhập bằng tài khoản được cấp quyền admin.", true);
     return;
   }
-  const { data: isAdmin, error: roleError } = await supabaseClient.rpc("is_admin");
-  if (roleError || isAdmin !== true) {
-    console.error("Tài khoản không có quyền quản trị:", roleError);
-    setAdminMessage("Tài khoản này chưa được cấp quyền quản lý sách.", true);
-    return;
-  }
   try {
+    const { data: isAdmin, error: roleError } = await supabaseClient.rpc("is_admin");
+    if (roleError) throw roleError;
+    if (isAdmin !== true) {
+      setAdminMessage("Tài khoản này chưa được cấp quyền quản lý sách.", true);
+      return;
+    }
     await refreshAdminCatalog();
-    await refreshAdminBanners();
     setAdminMessage("");
   } catch (error) {
     console.error("Không thể tải danh sách quản trị:", error);
     setAdminMessage(`Không thể tải dữ liệu quản trị: ${error.message}`, true);
+  }
+}
+
+async function openAdminBannerPanel() {
+  adminBackdrop.hidden = true;
+  adminBannerBackdrop.hidden = false;
+  adminBannerCloseBtn.focus();
+  if (!currentUser) {
+    setAdminBannerStatus("Bạn cần đăng nhập bằng tài khoản được cấp quyền admin.", true);
+    return;
+  }
+  try {
+    const { data: isAdmin, error: roleError } = await supabaseClient.rpc("is_admin");
+    if (roleError) throw roleError;
+    if (isAdmin !== true) {
+      setAdminBannerStatus("Tài khoản này chưa được cấp quyền quản lý banner.", true);
+      return;
+    }
+    await refreshAdminCatalog();
+    await refreshAdminBanners();
+    setAdminBannerStatus("");
+  } catch (error) {
+    console.error("Không thể tải dữ liệu quản trị banner:", error);
+    setAdminBannerStatus(`Không thể tải dữ liệu banner: ${error.message}`, true);
   }
 }
 
@@ -2243,6 +2272,9 @@ async function handleAuthSession(session) {
     }
     accountToggleBtn.textContent = "Đăng nhập";
     adminToggleBtn.hidden = true;
+    adminBannerToggleBtn.hidden = true;
+    adminBackdrop.hidden = true;
+    adminBannerBackdrop.hidden = true;
     customerAccountSections.hidden = false;
     authForms.hidden = false;
     accountDetails.hidden = true;
@@ -2263,6 +2295,7 @@ async function handleAuthSession(session) {
   accountDetails.hidden = false;
   customerAccountSections.hidden = true;
   adminToggleBtn.hidden = true;
+  adminBannerToggleBtn.hidden = true;
   setAccountMessage(`Đã đăng nhập: ${currentUser.email || ""}`);
   const [cartResult, adminResult] = await Promise.allSettled([
     restoreAccountCart(currentUser.id, guestCart),
@@ -2312,6 +2345,11 @@ function closeAccount() {
 function closeAdminPanel() {
   adminBackdrop.hidden = true;
   adminToggleBtn.focus();
+}
+
+function closeAdminBannerPanel() {
+  adminBannerBackdrop.hidden = true;
+  adminBannerToggleBtn.focus();
 }
 
 async function initializeSupabase() {
@@ -2429,9 +2467,14 @@ document.addEventListener("keydown", (event) => {
 });
 
 adminToggleBtn.addEventListener("click", openAdminPanel);
+adminBannerToggleBtn.addEventListener("click", openAdminBannerPanel);
 adminCloseBtn.addEventListener("click", closeAdminPanel);
 adminBackdrop.addEventListener("click", (event) => {
   if (event.target === adminBackdrop) closeAdminPanel();
+});
+adminBannerCloseBtn.addEventListener("click", closeAdminBannerPanel);
+adminBannerBackdrop.addEventListener("click", (event) => {
+  if (event.target === adminBannerBackdrop) closeAdminBannerPanel();
 });
 adminAddBannerButton.addEventListener("click", startAddingAdminBanner);
 adminBannerCancelButton.addEventListener("click", resetAdminBannerForm);
@@ -2442,7 +2485,9 @@ adminBannerDestinationType.addEventListener("change", () => {
 adminBannerImageInput.addEventListener("change", handleAdminBannerImageChange);
 adminBannerForm.addEventListener("submit", submitAdminBanner);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !adminBackdrop.hidden) closeAdminPanel();
+  if (event.key !== "Escape") return;
+  if (!adminBackdrop.hidden) closeAdminPanel();
+  else if (!adminBannerBackdrop.hidden) closeAdminBannerPanel();
 });
 
 adminBookSearch.addEventListener("input", applyAdminBookFilters);

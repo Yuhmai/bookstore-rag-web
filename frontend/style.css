@@ -1052,6 +1052,10 @@ body {
   box-shadow: 0 16px 48px rgba(15, 23, 42, 0.25);
 }
 
+.admin-banner-dialog {
+  width: min(940px, 100%);
+}
+
 .admin-banner-section {
   display: grid;
   gap: 12px;
