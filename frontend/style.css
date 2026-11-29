@@ -127,6 +127,10 @@ body {
   padding: 38px 80px 54px;
 }
 
+.featured-slide--no-artwork {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .featured-background {
   position: absolute;
   z-index: 0;

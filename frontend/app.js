@@ -78,6 +78,11 @@ const adminBannerCancelButton = document.getElementById("admin-banner-cancel-btn
 const adminBannerImageInput = document.getElementById("admin-banner-image-input");
 const adminBannerImageStatus = document.getElementById("admin-banner-image-status");
 const adminBannerImagePreview = document.getElementById("admin-banner-image-preview");
+const adminBannerArtworkType = adminBannerForm.elements.namedItem("artwork_type");
+const adminBannerArtworkImageLabel = document.getElementById("admin-banner-artwork-image-label");
+const adminBannerArtworkImageInput = document.getElementById("admin-banner-artwork-image-input");
+const adminBannerArtworkImageStatus = document.getElementById("admin-banner-artwork-image-status");
+const adminBannerArtworkImagePreview = document.getElementById("admin-banner-artwork-image-preview");
 const adminBannerDestinationType = adminBannerForm.elements.namedItem("destination_type");
 const adminBannerDestinationId = adminBannerForm.elements.namedItem("destination_id");
 const adminBannerDestinationIdLabel = document.getElementById("admin-banner-destination-id-label");
@@ -112,6 +117,10 @@ let selectedBannerImage = null;
 let currentBannerImageUrl = "";
 let bannerImagePreviewObjectUrl = "";
 let bannerImageValidationError = "";
+let selectedBannerArtworkImage = null;
+let currentBannerArtworkImageUrl = "";
+let bannerArtworkImagePreviewObjectUrl = "";
+let bannerArtworkImageValidationError = "";
 let adminBanners = [];
 let homepageBanners = null;
 let selectedBookImage = null;
@@ -485,6 +494,7 @@ function renderFeaturedCarousel() {
   featuredSlides.forEach((banner, index) => {
     const destination = getFeaturedBannerDestination(banner);
     const latestVolume = destination.group ? getLatestGroupVolume(destination.group) : null;
+    const artworkType = banner.artwork_type || "latest_volume";
     const slide = document.createElement("article");
     slide.className = `featured-slide featured-slide--${(index % 4) + 1}`;
     slide.setAttribute("role", "group");
@@ -528,25 +538,35 @@ function renderFeaturedCarousel() {
     viewButton.addEventListener("click", () => openFeaturedBannerDestination(banner, destination, viewButton));
     copy.append(title, description, author, publisher, viewButton);
 
-    const artwork = document.createElement("div");
-    artwork.className = "featured-artwork";
-    artwork.setAttribute("aria-hidden", "true");
-    if (latestVolume?.imageUrl) {
-      artwork.classList.add("featured-artwork--image");
-      const image = document.createElement("img");
-      image.src = latestVolume.imageUrl;
-      image.alt = "";
-      image.loading = "lazy";
-      image.decoding = "async";
-      artwork.appendChild(image);
+    if (artworkType === "hidden") {
+      slide.classList.add("featured-slide--no-artwork");
     } else {
-      const artworkLabel = document.createElement("span");
-      artworkLabel.textContent = "YUHMAI BOOKSTORE";
-      const artworkTitle = document.createElement("strong");
-      artworkTitle.textContent = latestVolume?.title || banner.title;
-      artwork.append(artworkLabel, artworkTitle);
+      const artwork = document.createElement("div");
+      artwork.className = "featured-artwork";
+      artwork.setAttribute("aria-hidden", "true");
+      const artworkImageUrl = artworkType === "image"
+        ? banner.artwork_image_url
+        : latestVolume?.imageUrl;
+      if (artworkImageUrl) {
+        artwork.classList.add("featured-artwork--image");
+        const image = document.createElement("img");
+        image.src = artworkImageUrl;
+        image.alt = "";
+        image.loading = "lazy";
+        image.decoding = "async";
+        artwork.appendChild(image);
+      } else {
+        const artworkLabel = document.createElement("span");
+        artworkLabel.textContent = "YUHMAI BOOKSTORE";
+        const artworkTitle = document.createElement("strong");
+        artworkTitle.textContent = artworkType === "image"
+          ? "Ảnh chưa được tải"
+          : latestVolume?.title || banner.title;
+        artwork.append(artworkLabel, artworkTitle);
+      }
+      slide.appendChild(artwork);
     }
-    slide.append(copy, artwork);
+    slide.prepend(copy);
     featuredTrack.appendChild(slide);
 
     const dot = document.createElement("button");
@@ -643,7 +663,7 @@ async function loadCatalogFromSupabase() {
 async function loadHomepageBanners() {
   const { data, error } = await supabaseClient
     .from("homepage_banners")
-    .select("id, title, description, image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active")
+    .select("id, title, description, image_url, artwork_type, artwork_image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active")
     .eq("is_active", true)
     .order("sort_order")
     .order("created_at");
@@ -1439,6 +1459,21 @@ function setAdminBannerImagePreview(imageUrl, isObjectUrl = false) {
   else adminBannerImagePreview.removeAttribute("src");
 }
 
+function setAdminBannerArtworkImagePreview(imageUrl, isObjectUrl = false) {
+  if (bannerArtworkImagePreviewObjectUrl) URL.revokeObjectURL(bannerArtworkImagePreviewObjectUrl);
+  bannerArtworkImagePreviewObjectUrl = isObjectUrl ? imageUrl : "";
+  adminBannerArtworkImagePreview.hidden = !imageUrl;
+  if (imageUrl) adminBannerArtworkImagePreview.src = imageUrl;
+  else adminBannerArtworkImagePreview.removeAttribute("src");
+}
+
+function updateAdminBannerArtworkControls() {
+  const isImage = adminBannerArtworkType.value === "image";
+  adminBannerArtworkImageLabel.hidden = !isImage;
+  adminBannerArtworkImageInput.disabled = !isImage;
+  adminBannerArtworkImageInput.required = isImage && !currentBannerArtworkImageUrl && !selectedBannerArtworkImage;
+}
+
 function updateAdminBannerDestinationControls() {
   const isUrl = adminBannerDestinationType.value === "url";
   adminBannerDestinationIdLabel.hidden = isUrl;
@@ -1485,10 +1520,17 @@ function resetAdminBannerForm() {
   selectedBannerImage = null;
   currentBannerImageUrl = "";
   bannerImageValidationError = "";
+  selectedBannerArtworkImage = null;
+  currentBannerArtworkImageUrl = "";
+  bannerArtworkImageValidationError = "";
   adminBannerImageInput.value = "";
-  adminBannerImageStatus.textContent = "Chưa chọn ảnh.";
+  adminBannerArtworkImageInput.value = "";
+  adminBannerImageStatus.textContent = "Chưa chọn ảnh nền.";
+  adminBannerArtworkImageStatus.textContent = "Chưa chọn ảnh riêng.";
   setAdminBannerImagePreview("");
+  setAdminBannerArtworkImagePreview("");
   populateAdminBannerDestinations();
+  updateAdminBannerArtworkControls();
   updateAdminBannerDestinationControls();
   setAdminBannerStatus("");
 }
@@ -1514,11 +1556,18 @@ function startEditingAdminBanner(banner) {
   adminBannerForm.elements.namedItem("sort_order").value = String(banner.sort_order);
   adminBannerForm.elements.namedItem("is_active").checked = banner.is_active;
   adminBannerForm.elements.namedItem("destination_type").value = banner.destination_type;
+  adminBannerArtworkType.value = banner.artwork_type || "latest_volume";
   populateAdminBannerDestinations(banner.destination_id);
   adminBannerDestinationUrl.value = banner.destination_url || "";
   currentBannerImageUrl = banner.image_url || "";
-  adminBannerImageStatus.textContent = currentBannerImageUrl ? "Đang dùng ảnh banner hiện tại." : "Chưa có ảnh banner.";
+  currentBannerArtworkImageUrl = banner.artwork_image_url || "";
+  adminBannerImageStatus.textContent = currentBannerImageUrl ? "Đang dùng ảnh nền hiện tại." : "Chưa có ảnh nền.";
+  adminBannerArtworkImageStatus.textContent = currentBannerArtworkImageUrl
+    ? "Đang dùng ảnh riêng hiện tại."
+    : "Chưa chọn ảnh riêng.";
   setAdminBannerImagePreview(currentBannerImageUrl);
+  setAdminBannerArtworkImagePreview(currentBannerArtworkImageUrl);
+  updateAdminBannerArtworkControls();
   updateAdminBannerDestinationControls();
   setAdminBannerStatus("");
   adminBannerForm.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1550,10 +1599,38 @@ function handleAdminBannerImageChange() {
   setAdminBannerImagePreview(URL.createObjectURL(file), true);
 }
 
+function handleAdminBannerArtworkImageChange() {
+  const file = adminBannerArtworkImageInput.files[0];
+  if (!file) return;
+  if (!bookImageExtensions.has(file.type)) {
+    adminBannerArtworkImageInput.value = "";
+    selectedBannerArtworkImage = null;
+    bannerArtworkImageValidationError = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
+    adminBannerArtworkImageStatus.textContent = bannerArtworkImageValidationError;
+    setAdminBannerArtworkImagePreview(currentBannerArtworkImageUrl);
+    updateAdminBannerArtworkControls();
+    return;
+  }
+  if (file.size === 0 || file.size > maxBookImageSize) {
+    adminBannerArtworkImageInput.value = "";
+    selectedBannerArtworkImage = null;
+    bannerArtworkImageValidationError = "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
+    adminBannerArtworkImageStatus.textContent = bannerArtworkImageValidationError;
+    setAdminBannerArtworkImagePreview(currentBannerArtworkImageUrl);
+    updateAdminBannerArtworkControls();
+    return;
+  }
+  selectedBannerArtworkImage = file;
+  bannerArtworkImageValidationError = "";
+  adminBannerArtworkImageStatus.textContent = `Đã chọn ảnh: ${file.name}`;
+  setAdminBannerArtworkImagePreview(URL.createObjectURL(file), true);
+  updateAdminBannerArtworkControls();
+}
+
 async function uploadBannerImage(file) {
   const extension = bookImageExtensions.get(file.type);
   if (!extension || file.size === 0 || file.size > maxBookImageSize) {
-    throw new Error("Ảnh banner không hợp lệ hoặc dung lượng vượt quá 5 MB.");
+    throw new Error("Ảnh nền banner không hợp lệ hoặc dung lượng vượt quá 5 MB.");
   }
   const path = `banners/${createStorageObjectId()}.${extension}`;
   const storage = supabaseClient.storage.from("book-covers");
@@ -1651,7 +1728,7 @@ function renderAdminBannerList() {
 async function refreshAdminBanners() {
   const { data, error } = await supabaseClient
     .from("homepage_banners")
-    .select("id, title, description, image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active, created_at")
+    .select("id, title, description, image_url, artwork_type, artwork_image_url, button_text, destination_type, destination_id, destination_url, sort_order, is_active, created_at")
     .order("sort_order")
     .order("created_at");
   if (error) throw error;
@@ -1671,8 +1748,21 @@ async function submitAdminBanner(event) {
     setAdminBannerStatus("Bạn cần đăng nhập bằng tài khoản admin để quản lý banner.", true);
     return;
   }
+  const artworkType = adminBannerArtworkType.value;
   if (bannerImageValidationError) {
     setAdminBannerStatus(bannerImageValidationError, true);
+    return;
+  }
+  if (artworkType === "image" && bannerArtworkImageValidationError) {
+    setAdminBannerStatus(bannerArtworkImageValidationError, true);
+    return;
+  }
+  if (!["latest_volume", "image", "hidden"].includes(artworkType)) {
+    setAdminBannerStatus("Nội dung ô bên phải không hợp lệ.", true);
+    return;
+  }
+  if (artworkType === "image" && !currentBannerArtworkImageUrl && !selectedBannerArtworkImage) {
+    setAdminBannerStatus("Hãy chọn ảnh riêng để hiển thị trong ô bên phải.", true);
     return;
   }
 
@@ -1721,22 +1811,37 @@ async function submitAdminBanner(event) {
 
   const previousBanner = adminBanners.find((banner) => banner.id === existingId);
   const oldImageUrl = previousBanner?.image_url || "";
+  const oldArtworkImageUrl = previousBanner?.artwork_image_url || "";
   const submitButton = adminBannerForm.querySelector('button[type="submit"]');
   let uploadedImage = null;
+  let uploadedArtworkImage = null;
   let writeCompleted = false;
   submitButton.disabled = true;
-  setAdminBannerStatus(selectedBannerImage ? "Đang tải ảnh banner lên..." : "Đang lưu banner...");
+  const isUploadingImage = selectedBannerImage
+    || (artworkType === "image" && selectedBannerArtworkImage);
+  setAdminBannerStatus(
+    isUploadingImage
+      ? "Đang tải ảnh lên và lưu banner..."
+      : "Đang lưu banner..."
+  );
   try {
     let imageUrl = currentBannerImageUrl;
     if (selectedBannerImage) {
       uploadedImage = await uploadBannerImage(selectedBannerImage);
       imageUrl = uploadedImage.url;
     }
+    let artworkImageUrl = currentBannerArtworkImageUrl;
+    if (artworkType === "image" && selectedBannerArtworkImage) {
+      uploadedArtworkImage = await uploadBannerImage(selectedBannerArtworkImage);
+      artworkImageUrl = uploadedArtworkImage.url;
+    }
     const banner = {
       id: existingId || `banner_${createStorageObjectId()}`,
       title,
       description,
       image_url: imageUrl,
+      artwork_type: artworkType,
+      artwork_image_url: artworkImageUrl,
       button_text: buttonText,
       destination_type: destinationType,
       destination_id: destinationType === "url" ? "" : destinationId,
@@ -1760,6 +1865,14 @@ async function submitAdminBanner(event) {
         cleanupWarning = ` Banner đã lưu nhưng không thể xóa ảnh cũ: ${cleanupError.message}`;
       }
     }
+    if (oldArtworkImageUrl && oldArtworkImageUrl !== artworkImageUrl) {
+      try {
+        await removeBannerImage(oldArtworkImageUrl);
+      } catch (cleanupError) {
+        console.error("Đã lưu banner nhưng không thể dọn ảnh riêng cũ:", cleanupError);
+        cleanupWarning += ` Không thể xóa ảnh riêng cũ: ${cleanupError.message}`;
+      }
+    }
     resetAdminBannerForm();
     try {
       await refreshAdminBanners();
@@ -1779,6 +1892,14 @@ async function submitAdminBanner(event) {
       } catch (cleanupError) {
         console.error("Không thể dọn ảnh banner vừa tải lên:", cleanupError);
         message += ` Không thể dọn ảnh vừa tải lên: ${cleanupError.message}`;
+      }
+    }
+    if (uploadedArtworkImage && !writeCompleted) {
+      try {
+        await removeBannerImage(uploadedArtworkImage.url);
+      } catch (cleanupError) {
+        console.error("Không thể dọn ảnh riêng vừa tải lên:", cleanupError);
+        message += ` Không thể dọn ảnh riêng vừa tải lên: ${cleanupError.message}`;
       }
     }
     setAdminBannerStatus(`Không thể lưu banner: ${message}`, true);
@@ -2509,11 +2630,13 @@ adminBannerBackdrop.addEventListener("click", (event) => {
 });
 adminAddBannerButton.addEventListener("click", startAddingAdminBanner);
 adminBannerCancelButton.addEventListener("click", resetAdminBannerForm);
+adminBannerArtworkType.addEventListener("change", updateAdminBannerArtworkControls);
 adminBannerDestinationType.addEventListener("change", () => {
   populateAdminBannerDestinations();
   updateAdminBannerDestinationControls();
 });
 adminBannerImageInput.addEventListener("change", handleAdminBannerImageChange);
+adminBannerArtworkImageInput.addEventListener("change", handleAdminBannerArtworkImageChange);
 adminBannerForm.addEventListener("submit", submitAdminBanner);
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;

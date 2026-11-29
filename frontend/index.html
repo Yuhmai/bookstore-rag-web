@@ -375,7 +375,7 @@
         <div class="admin-banner-heading">
           <div>
             <h3 id="admin-banner-title">Banner trang chủ</h3>
-            <p>Ảnh banner làm nền; ảnh bìa tập mới nhất sẽ hiện bên phải. Có thể chỉnh nội dung, liên kết, thứ tự và trạng thái hiển thị.</p>
+            <p>Chọn nội dung ô bên phải là tập mới nhất, ảnh riêng hoặc ẩn ô; ảnh banner được dùng làm nền.</p>
           </div>
           <button id="admin-add-banner-btn" class="admin-series-action admin-series-add-volume" type="button">Thêm banner</button>
         </div>
@@ -391,10 +391,22 @@
           <label class="admin-form-wide">Mô tả
             <textarea name="description" rows="3" maxlength="500"></textarea>
           </label>
-          <label class="admin-form-wide">Ảnh banner (JPG, PNG hoặc WebP; tối đa 5 MB)
+          <label class="admin-form-wide">Ảnh nền banner (JPG, PNG hoặc WebP; tối đa 5 MB)
             <input id="admin-banner-image-input" name="banner_image" type="file" accept="image/jpeg,image/png,image/webp" />
-            <span id="admin-banner-image-status" class="admin-image-status" role="status">Chưa chọn ảnh.</span>
+            <span id="admin-banner-image-status" class="admin-image-status" role="status">Chưa chọn ảnh nền.</span>
             <img id="admin-banner-image-preview" class="admin-banner-image-preview" alt="Ảnh banner xem trước" hidden />
+          </label>
+          <label class="admin-form-wide">Nội dung ô bên phải
+            <select name="artwork_type">
+              <option value="latest_volume">Ảnh bìa tập mới nhất</option>
+              <option value="image">Ảnh riêng</option>
+              <option value="hidden">Ẩn ô</option>
+            </select>
+          </label>
+          <label id="admin-banner-artwork-image-label" class="admin-form-wide" hidden>Ảnh riêng trong ô (JPG, PNG hoặc WebP; tối đa 5 MB)
+            <input id="admin-banner-artwork-image-input" name="artwork_image" type="file" accept="image/jpeg,image/png,image/webp" disabled />
+            <span id="admin-banner-artwork-image-status" class="admin-image-status" role="status">Chưa chọn ảnh riêng.</span>
+            <img id="admin-banner-artwork-image-preview" class="admin-banner-image-preview" alt="Ảnh riêng trong ô xem trước" hidden />
           </label>
           <label>Loại liên kết
             <select name="destination_type">

@@ -210,6 +210,8 @@ create table if not exists public.homepage_banners (
   title text not null,
   description text not null default '',
   image_url text not null default '',
+  artwork_type text not null default 'latest_volume',
+  artwork_image_url text not null default '',
   button_text text not null default 'Xem chi tiết',
   destination_type text not null check (destination_type in ('series', 'book', 'url')),
   destination_id text not null default '',
@@ -219,6 +221,26 @@ create table if not exists public.homepage_banners (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.homepage_banners
+  add column if not exists artwork_type text not null default 'latest_volume';
+alter table public.homepage_banners
+  add column if not exists artwork_image_url text not null default '';
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'homepage_banners_artwork_type_check'
+      and conrelid = 'public.homepage_banners'::regclass
+  ) then
+    alter table public.homepage_banners
+      add constraint homepage_banners_artwork_type_check
+      check (artwork_type in ('latest_volume', 'image', 'hidden'));
+  end if;
+end;
+$$;
 
 alter table public.homepage_banners enable row level security;
 revoke all on public.homepage_banners from anon, authenticated;
