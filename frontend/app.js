@@ -237,6 +237,24 @@ function getDefaultGroupVolume(group) {
   return volumes.find((book) => book.inStock) || volumes[0] || null;
 }
 
+function getLatestGroupVolume(group) {
+  return [...group.books].sort((a, b) => {
+    const volumeA = getVolumeNumber(a.title);
+    const volumeB = getVolumeNumber(b.title);
+    if (volumeA !== null && volumeB !== null && volumeA !== volumeB) return volumeB - volumeA;
+    if (volumeA !== null && volumeB === null) return -1;
+    if (volumeA === null && volumeB !== null) return 1;
+
+    const timeA = Date.parse(a.createdAt);
+    const timeB = Date.parse(b.createdAt);
+    const hasTimeA = Number.isFinite(timeA);
+    const hasTimeB = Number.isFinite(timeB);
+    if (hasTimeA && hasTimeB && timeA !== timeB) return timeB - timeA;
+    if (hasTimeA !== hasTimeB) return hasTimeA ? -1 : 1;
+    return b.index - a.index;
+  })[0] || null;
+}
+
 function groupBooksBySeries(bookList) {
   const groups = new Map();
   bookList.forEach((book) => {
@@ -466,11 +484,24 @@ function renderFeaturedCarousel() {
 
   featuredSlides.forEach((banner, index) => {
     const destination = getFeaturedBannerDestination(banner);
+    const latestVolume = destination.group ? getLatestGroupVolume(destination.group) : null;
     const slide = document.createElement("article");
     slide.className = `featured-slide featured-slide--${(index % 4) + 1}`;
     slide.setAttribute("role", "group");
     slide.setAttribute("aria-roledescription", "slide");
     slide.setAttribute("aria-label", `${index + 1} trên ${featuredSlides.length}: ${banner.title}`);
+
+    if (banner.image_url) {
+      slide.classList.add("featured-slide--has-background");
+      const backgroundImage = document.createElement("img");
+      backgroundImage.className = "featured-background";
+      backgroundImage.src = banner.image_url;
+      backgroundImage.alt = "";
+      backgroundImage.setAttribute("aria-hidden", "true");
+      backgroundImage.loading = "lazy";
+      backgroundImage.decoding = "async";
+      slide.appendChild(backgroundImage);
+    }
 
     const copy = document.createElement("div");
     copy.className = "featured-copy";
@@ -500,10 +531,10 @@ function renderFeaturedCarousel() {
     const artwork = document.createElement("div");
     artwork.className = "featured-artwork";
     artwork.setAttribute("aria-hidden", "true");
-    if (banner.image_url) {
+    if (latestVolume?.imageUrl) {
       artwork.classList.add("featured-artwork--image");
       const image = document.createElement("img");
-      image.src = banner.image_url;
+      image.src = latestVolume.imageUrl;
       image.alt = "";
       image.loading = "lazy";
       image.decoding = "async";
@@ -512,7 +543,7 @@ function renderFeaturedCarousel() {
       const artworkLabel = document.createElement("span");
       artworkLabel.textContent = "YUHMAI BOOKSTORE";
       const artworkTitle = document.createElement("strong");
-      artworkTitle.textContent = banner.title;
+      artworkTitle.textContent = latestVolume?.title || banner.title;
       artwork.append(artworkLabel, artworkTitle);
     }
     slide.append(copy, artwork);
