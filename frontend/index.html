@@ -11,11 +11,9 @@
   <header class="navbar">
     <div class="container nav-content">
       <div class="logo">📚 Yuhmai BookStore</div>
-      <nav class="nav-links">
-        <a href="#catalog" class="active" data-category="all">Trang chủ</a>
-        <a href="#catalog" data-category="manga-lightnovel">Manga & Light Novel</a>
-        <a href="#catalog" data-category="detective">Tiểu thuyết Trinh thám</a>
-        <a href="#catalog" data-category="boxset">Boxset Đặc biệt</a>
+      <nav class="nav-links" aria-label="Điều hướng chính">
+        <a id="nav-home-link" href="#home-page" class="active">Trang chủ</a>
+        <a id="nav-catalog-link" href="#category-page">Danh mục</a>
       </nav>
       <button id="admin-toggle-btn" class="account-toggle-btn" type="button" hidden>Quản lý sách</button>
       <button id="account-toggle-btn" class="account-toggle-btn" type="button">Đăng nhập</button>
@@ -25,114 +23,142 @@
     </div>
   </header>
 
-  <!-- Banner giới thiệu -->
-  <section class="hero">
+  <main>
+    <div id="home-page" class="home-page">
     <div class="container">
-      <h1>Khám Phá Thế Giới Sách & Truyện Tranh Bản Quyền</h1>
-      <p>Không nhớ tên truyện? Hãy bấm vào biểu tượng <strong>Thủ thư AI</strong> ở góc dưới bên phải để mô tả cốt truyện hoặc tìm phiên bản kèm quà tặng!</p>
+      <section id="featured-carousel" class="featured-carousel" role="region" aria-roledescription="carousel" aria-label="Sách nổi bật" tabindex="-1">
+        <div class="featured-viewport">
+          <div id="featured-track" class="featured-track" aria-live="off"></div>
+        </div>
+        <button id="featured-previous" class="featured-arrow featured-arrow-previous" type="button" aria-label="Sách trước">
+          <span aria-hidden="true">‹</span>
+        </button>
+        <button id="featured-next" class="featured-arrow featured-arrow-next" type="button" aria-label="Sách tiếp theo">
+          <span aria-hidden="true">›</span>
+        </button>
+        <div id="featured-pagination" class="featured-pagination" aria-label="Chọn sách nổi bật"></div>
+      </section>
+      <section class="home-books" aria-label="Sách nổi bật tại cửa hàng">
+        <h2 class="section-title">Sách Nổi Bật Tại Cửa Hàng</h2>
+        <div id="home-book-grid" class="book-grid"></div>
+      </section>
+    </div>
+    </div>
+
+  <section class="container category-page" id="category-page" hidden>
+    <div class="catalog-layout">
+      <aside class="category-sidebar" aria-label="Danh mục sách">
+        <button id="category-list-toggle" class="category-list-toggle" type="button" aria-expanded="true" aria-controls="category-sidebar-list">
+          Danh sách danh mục <span aria-hidden="true"></span>
+        </button>
+        <ul id="category-sidebar-list" class="category-sidebar-list">
+          <li><a href="#category-page" data-category="all" class="active">Tất cả sách</a></li>
+          <li><a href="#category-page" data-category="manga-lightnovel">Manga & Light Novel</a></li>
+          <li><a href="#category-page" data-category="detective">Tiểu thuyết Trinh thám</a></li>
+        </ul>
+      </aside>
+      <section class="catalog-content" aria-label="Danh sách sách">
+        <div class="catalog-toolbar">
+          <label class="search-field">
+            <span class="sr-only">Tìm sách</span>
+            <input id="book-search" type="search" placeholder="Tìm theo tên sách..." />
+          </label>
+          <label class="author-search-field">
+            <span class="sr-only">Tìm theo tên tác giả</span>
+            <input id="author-search" type="search" placeholder="Tìm theo tên tác giả..." />
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo phiên bản</span>
+            <select id="edition-filter">
+              <option value="all">Tất cả phiên bản</option>
+              <option value="regular">Bản thường</option>
+              <option value="special">Bản đặc biệt</option>
+              <option value="limited">Bản giới hạn</option>
+              <option value="boxset">Boxset</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo tình trạng hàng</span>
+            <select id="stock-filter">
+              <option value="all">Tất cả tình trạng</option>
+              <option value="in-stock">Còn hàng</option>
+              <option value="out-of-stock">Hết hàng</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Sắp xếp sách</span>
+            <select id="sort-books">
+              <option value="featured">Nổi bật</option>
+              <option value="price-asc">Giá thấp đến cao</option>
+              <option value="price-desc">Giá cao đến thấp</option>
+              <option value="title-asc">Tên A–Z</option>
+            </select>
+          </label>
+          <span id="results-count" class="results-count" aria-live="polite"></span>
+        </div>
+        <p id="catalog-status" class="catalog-status" role="status" aria-live="polite"></p>
+        <div class="book-grid">
+          <article class="book-card" data-id="book_01" data-category="manga" data-edition="regular" data-edition-details="Bản Thường (Tặng kèm Bookmark)" data-price="30000" data-stock="true" data-search="Jujutsu Kaisen Vol. 20 Manga Hành động Phép thuật trường học Shounen U tối Cuộc chiến sinh tử tại Căn cứ Sendai thuộc Tử Diệt Hồi Du Yuta Okkotsu thuật sư cổ đại">
+            <h3>Chú Thuật Hồi Chiến - Tập 20</h3>
+            <p class="author">Tác giả: Gege Akutami</p>
+            <span class="badge">NXB Kim Đồng</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Chú Thuật Hồi Chiến - Tập 20">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_02" data-category="detective" data-edition="regular" data-edition-details="Bản Thường" data-price="25000" data-stock="true" data-search="Thám Tử Lừng Danh Conan Tập 100 Detective Conan Manga Trinh thám phá án suy luận Aoyama Gosho">
+            <h3>Thám Tử Lừng Danh Conan - Tập 100</h3>
+            <p class="author">Tác giả: Gosho Aoyama</p>
+            <span class="badge">NXB Kim Đồng</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Thám Tử Lừng Danh Conan - Tập 100">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_03" data-category="lightnovel" data-edition="regular" data-edition-details="Bản Thường" data-price="115000" data-stock="true" data-search="Về Chuyện Tôi Chuyển Sinh Thành Slime Tập 5 Tensei Shitara Slime Datta Ken Light Novel Isekai Chuyển sinh Giả tưởng Phiêu lưu Rimuru Fuse">
+            <h3>Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5</h3>
+            <p class="author">Tác giả: Fuse</p>
+            <span class="badge">Skybooks</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_04" data-category="boxset" data-edition="boxset special" data-edition-details="Hộp cứng + 7 Postcard + Sổ tay" data-price="245000" data-stock="true" data-search="Koe no Katachi Manga Học đường Tâm lý Tình cảm Chữa lành chuộc lỗi tình bạn thấu cảm Ishida Nishimiya khiếm thính">
+            <h3>Dáng Hình Thanh Âm (Boxset 7 Tập)</h3>
+            <p class="author">Tác giả: Yoshitoki Oima</p>
+            <span class="badge">NXB Trẻ</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Dáng Hình Thanh Âm">Xem chi tiết</button>
+          </article>
+
+          <article class="book-card" data-id="book_05" data-category="manga" data-edition="regular" data-edition-details="Bản Thường (Kèm Thẻ Anya)" data-price="25000" data-stock="false" data-search="Spy x Family Vol. 12 Gia đình điệp viên Manga Hài hước Hành động Gia đình Học đường Twilight Anya nữ sát thủ ngoại cảm">
+            <h3>Spy x Family - Tập 12</h3>
+            <p class="author">Tác giả: Tatsuya Endo</p>
+            <span class="badge">NXB Kim Đồng</span>
+            <button class="book-open-btn" type="button" aria-label="Xem chi tiết Spy x Family - Tập 12">Xem chi tiết</button>
+          </article>
+        </div>
+        <p id="no-results" class="no-results" hidden>Không tìm thấy truyện phù hợp. Hãy thử từ khóa hoặc danh mục khác.</p>
+      </section>
     </div>
   </section>
-
-  <!-- Danh mục sách trưng bày -->
-  <main class="container" id="catalog">
-    <h2 class="section-title">Sách Nổi Bật Tại Cửa Hàng</h2>
-    <div class="catalog-toolbar">
-      <label class="search-field">
-        <span class="sr-only">Tìm sách</span>
-        <input id="book-search" type="search" placeholder="Tìm theo tên sách..." />
-      </label>
-      <label class="author-search-field">
-        <span class="sr-only">Tìm theo tên tác giả</span>
-        <input id="author-search" type="search" placeholder="Tìm theo tên tác giả..." />
-      </label>
-      <label>
-        <span class="sr-only">Lọc theo danh mục</span>
-        <select id="category-filter">
-          <option value="all">Tất cả danh mục</option>
-          <option value="manga-lightnovel">Manga & Light Novel</option>
-          <option value="detective">Tiểu thuyết Trinh thám</option>
-          <option value="boxset">Boxset Đặc biệt</option>
-        </select>
-      </label>
-      <label>
-        <span class="sr-only">Lọc theo phiên bản</span>
-        <select id="edition-filter">
-          <option value="all">Tất cả phiên bản</option>
-          <option value="regular">Bản thường</option>
-          <option value="special">Bản đặc biệt</option>
-          <option value="limited">Bản giới hạn</option>
-          <option value="boxset">Boxset</option>
-        </select>
-      </label>
-      <label>
-        <span class="sr-only">Lọc theo tình trạng hàng</span>
-        <select id="stock-filter">
-          <option value="all">Tất cả tình trạng</option>
-          <option value="in-stock">Còn hàng</option>
-          <option value="out-of-stock">Hết hàng</option>
-        </select>
-      </label>
-      <label>
-        <span class="sr-only">Sắp xếp sách</span>
-        <select id="sort-books">
-          <option value="featured">Nổi bật</option>
-          <option value="price-asc">Giá thấp đến cao</option>
-          <option value="price-desc">Giá cao đến thấp</option>
-          <option value="title-asc">Tên A–Z</option>
-        </select>
-      </label>
-      <span id="results-count" class="results-count" aria-live="polite"></span>
-    </div>
-    <p id="catalog-status" class="catalog-status" role="status" aria-live="polite"></p>
-    <div class="book-grid">
-      <article class="book-card" data-id="book_01" data-category="manga" data-edition="regular" data-price="30000" data-stock="true" data-search="Jujutsu Kaisen Vol. 20 Manga Hành động Phép thuật trường học Shounen U tối Cuộc chiến sinh tử tại Căn cứ Sendai thuộc Tử Diệt Hồi Du Yuta Okkotsu thuật sư cổ đại">
-        <span class="badge">NXB Kim Đồng</span>
-        <h3>Chú Thuật Hồi Chiến - Tập 20</h3>
-        <p class="author">Tác giả: Gege Akutami</p>
-        <p class="edition">Bản Thường (Tặng kèm Bookmark)</p>
-        <div class="price">30.000 VNĐ</div>
-        <button class="add-to-cart">Thêm vào giỏ</button>
-      </article>
-
-      <article class="book-card" data-id="book_02" data-category="detective" data-edition="regular" data-price="25000" data-stock="true" data-search="Thám Tử Lừng Danh Conan Tập 100 Detective Conan Manga Trinh thám phá án suy luận Aoyama Gosho">
-        <span class="badge">NXB Kim Đồng</span>
-        <h3>Thám Tử Lừng Danh Conan - Tập 100</h3>
-        <p class="author">Tác giả: Gosho Aoyama</p>
-        <p class="edition">Bản Thường</p>
-        <div class="price">25.000 VNĐ</div>
-        <button class="add-to-cart">Thêm vào giỏ</button>
-      </article>
-
-      <article class="book-card" data-id="book_03" data-category="lightnovel" data-edition="regular" data-price="115000" data-stock="true" data-search="Về Chuyện Tôi Chuyển Sinh Thành Slime Tập 5 Tensei Shitara Slime Datta Ken Light Novel Isekai Chuyển sinh Giả tưởng Phiêu lưu Rimuru Fuse">
-        <span class="badge">Skybooks / NXB Phụ Nữ Việt Nam</span>
-        <h3>Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5</h3>
-        <p class="author">Tác giả: Fuse</p>
-        <p class="edition">Bản Thường</p>
-        <div class="price">115.000 VNĐ</div>
-        <button class="add-to-cart">Thêm vào giỏ</button>
-      </article>
-
-      <article class="book-card" data-id="book_04" data-category="boxset" data-edition="boxset special" data-price="245000" data-stock="true" data-search="Koe no Katachi Manga Học đường Tâm lý Tình cảm Chữa lành chuộc lỗi tình bạn thấu cảm Ishida Nishimiya khiếm thính">
-        <span class="badge">NXB Trẻ</span>
-        <h3>Dáng Hình Thanh Âm (Boxset 7 Tập)</h3>
-        <p class="author">Tác giả: Yoshitoki Oima</p>
-        <p class="edition">Hộp cứng + 7 Postcard + Sổ tay</p>
-        <div class="price">245.000 VNĐ</div>
-        <button class="add-to-cart">Thêm vào giỏ</button>
-      </article>
-
-      <article class="book-card" data-id="book_05" data-category="manga" data-edition="regular" data-price="25000" data-stock="false" data-search="Spy x Family Vol. 12 Gia đình điệp viên Manga Hài hước Hành động Gia đình Học đường Twilight Anya nữ sát thủ ngoại cảm">
-        <span class="badge">NXB Kim Đồng</span>
-        <span class="badge out">Tạm hết hàng</span>
-        <h3>Spy x Family - Tập 12</h3>
-        <p class="author">Tác giả: Tatsuya Endo</p>
-        <p class="edition">Bản Thường (Kèm Thẻ Anya)</p>
-        <div class="price">25.000 VNĐ</div>
-        <button class="add-to-cart" disabled>Hết hàng</button>
-      </article>
-    </div>
-    <p id="no-results" class="no-results" hidden>Không tìm thấy sách phù hợp. Hãy thử từ khóa hoặc danh mục khác.</p>
   </main>
+
+  <div id="book-details-backdrop" class="account-backdrop" hidden>
+    <section class="book-details-dialog" role="dialog" aria-modal="true" aria-labelledby="book-details-title">
+      <div class="account-header">
+        <h2 id="book-details-title">Chi tiết truyện</h2>
+        <button id="book-details-close-btn" class="cart-close-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div class="book-details-content">
+        <p id="book-details-author" class="author"></p>
+        <p id="book-details-publisher" class="book-details-publisher"></p>
+        <label class="book-variant-label" for="book-variant-select">Chọn tập / phiên bản
+          <select id="book-variant-select"></select>
+        </label>
+        <p id="book-details-description" class="book-details-description"></p>
+        <p id="book-details-price" class="book-details-price"></p>
+        <p id="book-details-stock" class="book-details-stock" role="status"></p>
+        <p id="book-details-message" class="book-details-message" role="status" aria-live="polite"></p>
+        <button id="book-details-add-btn" class="add-to-cart" type="button">Thêm vào giỏ hàng</button>
+      </div>
+    </section>
+  </div>
 
   <div id="cart-backdrop" class="cart-backdrop" hidden></div>
   <aside id="cart-panel" class="cart-panel" aria-labelledby="cart-title" aria-hidden="true" aria-modal="true" role="dialog">
@@ -200,7 +226,10 @@
       <p id="admin-status" class="account-message" role="status" aria-live="polite"></p>
       <form id="book-admin-form" class="admin-form">
         <input name="id" type="hidden" />
-        <label>Tên sách<input name="title" type="text" maxlength="240" required /></label>
+        <label>Tên sách
+          <input name="title" type="text" maxlength="240" placeholder="Ví dụ: Conan - Tập 101" required />
+          <small class="admin-field-hint">Dùng cùng tên truyện và ghi “- Tập số” để các tập được gom chung.</small>
+        </label>
         <label>Tác giả<input name="author" type="text" maxlength="160" required /></label>
         <label>Nhà xuất bản<input name="publisher" type="text" maxlength="160" required /></label>
         <label>Danh mục

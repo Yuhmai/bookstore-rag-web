@@ -10,23 +10,28 @@ const userInput = document.getElementById("user-input");
 const sendBtn = document.getElementById("send-btn");
 const searchInput = document.getElementById("book-search");
 const authorSearchInput = document.getElementById("author-search");
-const categoryFilter = document.getElementById("category-filter");
 const editionFilter = document.getElementById("edition-filter");
 const stockFilter = document.getElementById("stock-filter");
 const sortSelect = document.getElementById("sort-books");
-const bookGrid = document.querySelector(".book-grid");
-let bookCards = Array.from(document.querySelectorAll(".book-card"));
+const homePage = document.getElementById("home-page");
+const categoryPage = document.getElementById("category-page");
+const homeBookGrid = document.getElementById("home-book-grid");
+const bookGrid = document.querySelector("#category-page .book-grid");
+const featuredCarousel = document.getElementById("featured-carousel");
+const featuredTrack = document.getElementById("featured-track");
+const featuredPagination = document.getElementById("featured-pagination");
+const featuredPreviousButton = document.getElementById("featured-previous");
+const featuredNextButton = document.getElementById("featured-next");
+let bookCards = Array.from(bookGrid.querySelectorAll(".book-card"));
 const resultsCount = document.getElementById("results-count");
 const noResults = document.getElementById("no-results");
 const catalogStatus = document.getElementById("catalog-status");
-const catalogTitle = document.querySelector(".section-title");
-const navCategoryLinks = Array.from(document.querySelectorAll(".nav-links a[data-category]"));
-const categoryTitles = {
-  all: "Sách Nổi Bật Tại Cửa Hàng",
-  "manga-lightnovel": "Manga & Light Novel",
-  detective: "Tiểu Thuyết Trinh Thám",
-  boxset: "Boxset Đặc Biệt"
-};
+const categoryLinks = Array.from(document.querySelectorAll(".category-sidebar a[data-category]"));
+const navHomeLink = document.getElementById("nav-home-link");
+const navCatalogLink = document.getElementById("nav-catalog-link");
+const categoryListToggle = document.getElementById("category-list-toggle");
+const categorySidebarList = document.getElementById("category-sidebar-list");
+let selectedCategory = "all";
 
 const cartToggleBtn = document.getElementById("cart-toggle-btn");
 const cartCloseBtn = document.getElementById("cart-close-btn");
@@ -63,8 +68,12 @@ let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
   title: card.querySelector("h3").textContent.trim(),
   author: card.querySelector(".author").textContent.trim().replace(/^Tác giả:\s*/, ""),
+  publisher: card.querySelector(".badge")?.textContent.trim() || "",
   category: card.dataset.category,
   edition: card.dataset.edition.split(/\s+/),
+  editionValue: card.dataset.edition,
+  editionDetails: card.dataset.editionDetails || "",
+  description: "",
   price: Number(card.dataset.price),
   inStock: card.dataset.stock === "true",
   isActive: true,
@@ -80,51 +89,213 @@ const supabaseClient = window.supabase && supabaseConfig
   ? window.supabase.createClient(supabaseConfig.url, supabaseConfig.publishableKey)
   : null;
 let catalogRows = [];
+let catalogGroups = [];
+let currentFeaturedSlide = 0;
+let featuredCarouselTimer = null;
+let lastBookCardTrigger = null;
+const bookDetailsBackdrop = document.getElementById("book-details-backdrop");
+const bookDetailsCloseBtn = document.getElementById("book-details-close-btn");
+const bookDetailsTitle = document.getElementById("book-details-title");
+const bookDetailsAuthor = document.getElementById("book-details-author");
+const bookDetailsPublisher = document.getElementById("book-details-publisher");
+const bookVariantSelect = document.getElementById("book-variant-select");
+const bookDetailsDescription = document.getElementById("book-details-description");
+const bookDetailsPrice = document.getElementById("book-details-price");
+const bookDetailsStock = document.getElementById("book-details-stock");
+const bookDetailsMessage = document.getElementById("book-details-message");
+const bookDetailsAddBtn = document.getElementById("book-details-add-btn");
 
-function buildBookCard(book) {
+function getSeriesTitle(title) {
+  return title
+    .replace(/\s*(?:[-–—:]\s*)?(?:\(\s*)?(?:trọn\s+bộ\s+)?boxset(?:\s+\d+\s+tập)?\s*\)?$/i, "")
+    .replace(/\s*(?:[-–—]\s*)?tập\s+\d+\s*$/i, "")
+    .replace(/\s*[-–—:]\s*$/, "")
+    .trim();
+}
+
+function getPublisherDisplayName(publisher) {
+  return publisher.replace(/\s*\/\s*NXB Phụ Nữ Việt Nam\s*$/i, "").trim();
+}
+
+function getVolumeNumber(title) {
+  const match = title.match(/(?:[-–—]\s*)?tập\s+(\d+)\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+function getVolumeLabel(book) {
+  const volume = getVolumeNumber(book.title);
+  if (volume !== null) return `Tập ${volume}`;
+  if (/\bboxset\b/i.test(book.title) || book.edition.includes("boxset")) return "Boxset";
+  return book.title;
+}
+
+function getEditionLabel(book) {
+  if (book.editionDetails) return book.editionDetails;
+  const labels = [];
+  if (book.edition.includes("limited")) labels.push("Bản giới hạn");
+  else if (book.edition.includes("special")) labels.push("Bản đặc biệt");
+  else if (book.edition.includes("boxset")) labels.push("Boxset");
+  else labels.push("Bản thường");
+  if (book.edition.includes("boxset") && !labels.includes("Boxset")) labels.push("Boxset");
+  return labels.join(" · ");
+}
+
+function groupBooksBySeries(bookList) {
+  const groups = new Map();
+  bookList.forEach((book) => {
+    const title = getSeriesTitle(book.title) || book.title;
+    const key = normalizeText(title);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        title,
+        author: book.author,
+        publisher: book.publisher,
+        category: book.category,
+        index: book.index,
+        books: []
+      });
+    }
+    const group = groups.get(key);
+    group.books.push(book);
+    if (!group.publisher && book.publisher) group.publisher = book.publisher;
+    if (!group.author && book.author) group.author = book.author;
+  });
+  return Array.from(groups.values());
+}
+
+function buildBookCard(group) {
   const card = document.createElement("article");
   card.className = "book-card";
-  card.dataset.id = book.id;
-  card.dataset.category = book.category;
-  card.dataset.edition = book.edition;
-  card.dataset.price = String(book.price);
-  card.dataset.stock = String(book.in_stock);
-  card.dataset.search = book.title;
+  card.dataset.groupId = group.key;
 
   const publisher = document.createElement("span");
   publisher.className = "badge";
-  publisher.textContent = book.publisher || "Nhà xuất bản chưa cập nhật";
-  card.appendChild(publisher);
-
-  if (!book.in_stock) {
-    const stockBadge = document.createElement("span");
-    stockBadge.className = "badge out";
-    stockBadge.textContent = "Tạm hết hàng";
-    card.appendChild(stockBadge);
-  }
+  publisher.textContent = getPublisherDisplayName(group.publisher) || "Nhà xuất bản chưa cập nhật";
 
   const title = document.createElement("h3");
-  title.textContent = book.title;
+  title.textContent = group.title;
   const author = document.createElement("p");
   author.className = "author";
-  author.textContent = `Tác giả: ${book.author || "Đang cập nhật"}`;
-  const edition = document.createElement("p");
-  edition.className = "edition";
-  edition.textContent = book.edition_details || ({
-    regular: "Bản Thường",
-    special: "Bản Đặc Biệt",
-    limited: "Bản Giới Hạn",
-    boxset: "Boxset"
-  }[book.edition.split(/\s+/)[0]] || "Bản Thường");
-  const price = document.createElement("div");
-  price.className = "price";
-  price.textContent = formatPrice(book.price);
-  const addButton = document.createElement("button");
-  addButton.className = "add-to-cart";
-  addButton.textContent = book.in_stock ? "Thêm vào giỏ" : "Hết hàng";
-  addButton.disabled = !book.in_stock;
-  card.append(title, author, edition, price, addButton);
+  author.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
+  const openButton = document.createElement("button");
+  openButton.type = "button";
+  openButton.className = "book-open-btn";
+  openButton.textContent = "Xem chi tiết";
+  openButton.setAttribute("aria-label", `Xem chi tiết ${group.title}`);
+  card.append(title, author, publisher, openButton);
   return card;
+}
+
+function showFeaturedSlide(index) {
+  if (catalogGroups.length === 0) return;
+
+  currentFeaturedSlide = (index + catalogGroups.length) % catalogGroups.length;
+  featuredTrack.style.transform = `translateX(-${currentFeaturedSlide * 100}%)`;
+  Array.from(featuredTrack.children).forEach((slide, slideIndex) => {
+    const isActive = slideIndex === currentFeaturedSlide;
+    slide.setAttribute("aria-hidden", String(!isActive));
+    slide.querySelector(".featured-cta").tabIndex = isActive ? 0 : -1;
+  });
+  Array.from(featuredPagination.children).forEach((dot, dotIndex) => {
+    if (dotIndex === currentFeaturedSlide) dot.setAttribute("aria-current", "true");
+    else dot.removeAttribute("aria-current");
+  });
+}
+
+function stopFeaturedCarousel() {
+  if (featuredCarouselTimer !== null) {
+    window.clearInterval(featuredCarouselTimer);
+    featuredCarouselTimer = null;
+  }
+}
+
+function startFeaturedCarousel() {
+  stopFeaturedCarousel();
+  if (
+    catalogGroups.length < 2
+    || homePage.hidden
+    || document.hidden
+    || !bookDetailsBackdrop.hidden
+    || (featuredCarousel.contains(document.activeElement)
+      && document.activeElement.classList.contains("featured-cta"))
+  ) return;
+
+  featuredCarouselTimer = window.setInterval(() => {
+    showFeaturedSlide(currentFeaturedSlide + 1);
+  }, 5000);
+}
+
+function renderFeaturedCarousel() {
+  featuredTrack.replaceChildren();
+  featuredPagination.replaceChildren();
+  featuredCarousel.hidden = catalogGroups.length === 0;
+  if (catalogGroups.length === 0) {
+    stopFeaturedCarousel();
+    return;
+  }
+
+  catalogGroups.forEach((group, index) => {
+    const slide = document.createElement("article");
+    slide.className = `featured-slide featured-slide--${(index % 4) + 1}`;
+    slide.setAttribute("role", "group");
+    slide.setAttribute("aria-roledescription", "slide");
+    slide.setAttribute("aria-label", `${index + 1} trên ${catalogGroups.length}: ${group.title}`);
+
+    const copy = document.createElement("div");
+    copy.className = "featured-copy";
+    const title = document.createElement("h3");
+    title.textContent = group.title;
+    const author = document.createElement("p");
+    author.className = "featured-author";
+    author.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
+    const publisher = document.createElement("p");
+    publisher.className = "featured-publisher";
+    publisher.textContent = getPublisherDisplayName(group.publisher) || "Nhà xuất bản chưa cập nhật";
+    const viewButton = document.createElement("button");
+    viewButton.className = "featured-cta";
+    viewButton.type = "button";
+    viewButton.textContent = "Xem chi tiết";
+    viewButton.setAttribute("aria-label", `Xem chi tiết ${group.title}`);
+    viewButton.addEventListener("click", () => openBookDetails(group, viewButton));
+    copy.append(title, author, publisher, viewButton);
+
+    const artwork = document.createElement("div");
+    artwork.className = "featured-artwork";
+    artwork.setAttribute("aria-hidden", "true");
+    const artworkLabel = document.createElement("span");
+    artworkLabel.textContent = "YUHMAI BOOKSTORE";
+    const artworkTitle = document.createElement("strong");
+    artworkTitle.textContent = group.title;
+    artwork.append(artworkLabel, artworkTitle);
+    slide.append(copy, artwork);
+    featuredTrack.appendChild(slide);
+
+    const dot = document.createElement("button");
+    dot.className = "featured-dot";
+    dot.type = "button";
+    dot.setAttribute("aria-label", `Hiển thị sách ${index + 1}: ${group.title}`);
+    dot.addEventListener("click", () => {
+      showFeaturedSlide(index);
+      startFeaturedCarousel();
+    });
+    featuredPagination.appendChild(dot);
+  });
+
+  featuredPreviousButton.hidden = catalogGroups.length < 2;
+  featuredNextButton.hidden = catalogGroups.length < 2;
+  currentFeaturedSlide = Math.min(currentFeaturedSlide, catalogGroups.length - 1);
+  showFeaturedSlide(currentFeaturedSlide);
+  startFeaturedCarousel();
+}
+
+function renderBookCards() {
+  catalogGroups = groupBooksBySeries(books);
+  renderFeaturedCarousel();
+  bookCards = catalogGroups.map(buildBookCard);
+  bookGrid.replaceChildren(...bookCards);
+  homeBookGrid.replaceChildren(...catalogGroups.map(buildBookCard));
+  filterAndSortBooks();
 }
 
 function renderCatalogRows(rows) {
@@ -133,7 +304,7 @@ function renderCatalogRows(rows) {
     id: row.id,
     title: row.title,
     author: row.author || "",
-    publisher: row.publisher || "",
+    publisher: getPublisherDisplayName(row.publisher || ""),
     category: row.category || "manga",
     edition: (row.edition || "regular").split(/\s+/),
     editionValue: row.edition || "regular",
@@ -145,15 +316,13 @@ function renderCatalogRows(rows) {
     index
   }));
   booksById = new Map(books.map((book) => [book.id, book]));
-  bookCards = rows.map(buildBookCard);
-  bookGrid.replaceChildren(...bookCards);
+  renderBookCards();
 
   cart = new Map(Array.from(cart).filter(([id]) => {
     const book = booksById.get(id);
     return book && book.inStock && book.isActive;
   }));
   renderCart();
-  filterAndSortBooks();
   if (!currentUser) saveCart();
 }
 
@@ -222,7 +391,7 @@ function filterAndSortBooks() {
     .map((raw) => ({ raw, folded: normalizeText(raw) }))
     .filter((token) => token.folded && !searchStopWords.has(token.folded));
   const authorTokens = normalizeText(authorSearchInput.value).split(/\s+/).filter(Boolean);
-  const category = categoryFilter.value;
+  const category = selectedCategory;
   const searchDocuments = books.map((book) => {
     const titleRawWords = normalizeText(book.title, false).split(/\s+/);
     const titleFoldedWords = normalizeText(book.title).split(/\s+/);
@@ -280,43 +449,180 @@ function filterAndSortBooks() {
   if (matchingBooks.length === 0) {
     matchingBooks = findMatches(true, true);
   }
+  const matchingBookIds = new Set(matchingBooks.map((book) => book.id));
+  const matchingGroups = catalogGroups.filter((group) =>
+    group.books.some((book) => matchingBookIds.has(book.id))
+  );
+  const minimumPrice = (group) => Math.min(...group.books.map((book) => book.price));
+  const maximumPrice = (group) => Math.max(...group.books.map((book) => book.price));
 
-  matchingBooks.sort((a, b) => {
-    if (sortSelect.value === "price-asc") return a.price - b.price;
-    if (sortSelect.value === "price-desc") return b.price - a.price;
+  matchingGroups.sort((a, b) => {
+    if (sortSelect.value === "price-asc") return minimumPrice(a) - minimumPrice(b);
+    if (sortSelect.value === "price-desc") return maximumPrice(b) - maximumPrice(a);
     if (sortSelect.value === "title-asc") return a.title.localeCompare(b.title, "vi");
     return a.index - b.index;
   });
 
-  const matchingIds = new Set(matchingBooks.map((book) => book.id));
-  matchingBooks.forEach((book) => bookGrid.appendChild(bookCards[book.index]));
-  books.filter((book) => !matchingIds.has(book.id)).forEach((book) => bookGrid.appendChild(bookCards[book.index]));
-  bookCards.forEach((card) => {
-    card.hidden = !matchingIds.has(card.dataset.id);
+  const matchingGroupKeys = new Set(matchingGroups.map((group) => group.key));
+  const orderedGroups = [
+    ...matchingGroups,
+    ...catalogGroups.filter((group) => !matchingGroupKeys.has(group.key))
+  ];
+  orderedGroups.forEach((group) => {
+    const card = bookCards[catalogGroups.indexOf(group)];
+    bookGrid.appendChild(card);
+    card.hidden = !matchingGroupKeys.has(group.key);
   });
 
-  resultsCount.textContent = `Hiển thị ${matchingBooks.length}/${books.length} sản phẩm`;
-  noResults.hidden = matchingBooks.length > 0;
-  catalogTitle.textContent = categoryTitles[category] || categoryTitles.all;
-  navCategoryLinks.forEach((link) => {
+  resultsCount.textContent = `Hiển thị ${matchingGroups.length}/${catalogGroups.length} truyện`;
+  noResults.hidden = matchingGroups.length > 0;
+  categoryLinks.forEach((link) => {
     link.classList.toggle("active", link.dataset.category === category);
   });
 }
 
+function updatePageView() {
+  const isCategoryPage = window.location.hash === "#category-page";
+  homePage.hidden = isCategoryPage;
+  categoryPage.hidden = !isCategoryPage;
+  navHomeLink.classList.toggle("active", !isCategoryPage);
+  navCatalogLink.classList.toggle("active", isCategoryPage);
+  window.scrollTo(0, 0);
+  if (isCategoryPage) stopFeaturedCarousel();
+  else startFeaturedCarousel();
+}
+
+function updateBookDetails() {
+  const selectedBook = booksById.get(bookVariantSelect.value);
+  if (!selectedBook) {
+    bookDetailsAddBtn.disabled = true;
+    return;
+  }
+
+  bookDetailsPublisher.textContent = getPublisherDisplayName(selectedBook.publisher) || "Nhà xuất bản chưa cập nhật";
+  bookDetailsDescription.textContent = selectedBook.description || "Chưa có mô tả cho tập này.";
+  bookDetailsPrice.textContent = formatPrice(selectedBook.price);
+  bookDetailsStock.textContent = selectedBook.inStock ? "Còn hàng" : "Hiện đã hết hàng";
+  bookDetailsStock.classList.toggle("out", !selectedBook.inStock);
+  bookDetailsAddBtn.disabled = !selectedBook.inStock;
+  bookDetailsAddBtn.textContent = selectedBook.inStock ? "Thêm vào giỏ hàng" : "Hết hàng";
+  bookDetailsMessage.textContent = "";
+  bookDetailsMessage.classList.remove("error");
+}
+
+function openBookDetails(group, trigger = null) {
+  stopFeaturedCarousel();
+  const card = bookCards[catalogGroups.indexOf(group)];
+  lastBookCardTrigger = trigger || card?.querySelector(".book-open-btn") || null;
+  bookDetailsTitle.textContent = group.title;
+  bookDetailsAuthor.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
+  bookVariantSelect.replaceChildren();
+
+  const variants = [...group.books].sort((a, b) => {
+    const volumeA = getVolumeNumber(a.title);
+    const volumeB = getVolumeNumber(b.title);
+    if (volumeA !== null && volumeB !== null && volumeA !== volumeB) return volumeA - volumeB;
+    if (volumeA !== null && volumeB === null) return -1;
+    if (volumeA === null && volumeB !== null) return 1;
+    return getEditionLabel(a).localeCompare(getEditionLabel(b), "vi");
+  });
+  variants.forEach((book) => {
+    const option = document.createElement("option");
+    const stockLabel = book.inStock ? "" : " — Hết hàng";
+    option.value = book.id;
+    option.textContent = `${getVolumeLabel(book)} — ${getEditionLabel(book)}${stockLabel}`;
+    bookVariantSelect.appendChild(option);
+  });
+
+  const firstInStock = variants.find((book) => book.inStock);
+  bookVariantSelect.value = (firstInStock || variants[0])?.id || "";
+  updateBookDetails();
+  bookDetailsBackdrop.hidden = false;
+  bookDetailsCloseBtn.focus();
+}
+
+function closeBookDetails() {
+  bookDetailsBackdrop.hidden = true;
+  if (lastBookCardTrigger?.classList.contains("featured-cta")) {
+    featuredCarousel.focus({ preventScroll: true });
+  } else {
+    lastBookCardTrigger?.focus();
+  }
+  lastBookCardTrigger = null;
+  startFeaturedCarousel();
+}
+
+function addBookToCart(book) {
+  if (!book || !book.inStock) return false;
+  if ((cart.get(book.id) || 0) >= 99) {
+    bookDetailsMessage.textContent = "Mỗi sản phẩm có thể thêm tối đa 99 cuốn.";
+    bookDetailsMessage.classList.add("error");
+    return false;
+  }
+  cart.set(book.id, (cart.get(book.id) || 0) + 1);
+  saveCart();
+  renderCart();
+  bookDetailsMessage.classList.remove("error");
+  bookDetailsMessage.textContent = `Đã thêm ${book.title} vào giỏ hàng.`;
+  return true;
+}
+
+function handleBookGridClick(event) {
+  const card = event.target.closest(".book-card");
+  if (!card) return;
+  const group = catalogGroups.find((item) => item.key === card.dataset.groupId);
+  if (group) openBookDetails(group, card.querySelector(".book-open-btn"));
+}
+
+bookGrid.addEventListener("click", handleBookGridClick);
+homeBookGrid.addEventListener("click", handleBookGridClick);
+
+bookDetailsCloseBtn.addEventListener("click", closeBookDetails);
+bookDetailsBackdrop.addEventListener("click", (event) => {
+  if (event.target === bookDetailsBackdrop) closeBookDetails();
+});
+bookVariantSelect.addEventListener("change", updateBookDetails);
+bookDetailsAddBtn.addEventListener("click", () => {
+  addBookToCart(booksById.get(bookVariantSelect.value));
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !bookDetailsBackdrop.hidden) closeBookDetails();
+});
+
 searchInput.addEventListener("input", filterAndSortBooks);
 authorSearchInput.addEventListener("input", filterAndSortBooks);
-categoryFilter.addEventListener("change", filterAndSortBooks);
 editionFilter.addEventListener("change", filterAndSortBooks);
 stockFilter.addEventListener("change", filterAndSortBooks);
 sortSelect.addEventListener("change", filterAndSortBooks);
-navCategoryLinks.forEach((link) => {
+categoryLinks.forEach((link) => {
   link.addEventListener("click", () => {
     searchInput.value = "";
-    categoryFilter.value = link.dataset.category;
+    selectedCategory = link.dataset.category;
     filterAndSortBooks();
   });
 });
-filterAndSortBooks();
+categoryListToggle.addEventListener("click", () => {
+  const isExpanded = categoryListToggle.getAttribute("aria-expanded") !== "true";
+  categorySidebarList.hidden = !isExpanded;
+  categoryListToggle.setAttribute("aria-expanded", String(isExpanded));
+});
+window.addEventListener("hashchange", updatePageView);
+updatePageView();
+featuredPreviousButton.addEventListener("click", () => {
+  showFeaturedSlide(currentFeaturedSlide - 1);
+  startFeaturedCarousel();
+});
+featuredNextButton.addEventListener("click", () => {
+  showFeaturedSlide(currentFeaturedSlide + 1);
+  startFeaturedCarousel();
+});
+featuredCarousel.addEventListener("focusin", stopFeaturedCarousel);
+featuredCarousel.addEventListener("focusout", () => window.setTimeout(startFeaturedCarousel, 0));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopFeaturedCarousel();
+  else startFeaturedCarousel();
+});
+renderBookCards();
 
 function loadCart() {
   try {
