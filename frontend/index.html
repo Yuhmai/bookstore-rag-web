@@ -313,7 +313,42 @@
           <button id="book-import-submit-btn" class="place-order-btn" type="button" disabled>Thêm truyện vào cửa hàng</button>
         </div>
       </section>
-      <div id="admin-book-list" class="admin-book-list"></div>
+      <section class="admin-catalog-section" aria-label="Lọc và danh sách truyện quản trị">
+        <div class="admin-catalog-toolbar">
+          <label>
+            <span class="sr-only">Tìm truyện hoặc tập</span>
+            <input id="admin-book-search" type="search" placeholder="Tìm truyện, tập, tác giả..." />
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo danh mục</span>
+            <select id="admin-book-category-filter">
+              <option value="all">Tất cả danh mục</option>
+              <option value="manga">Manga</option>
+              <option value="lightnovel">Light Novel</option>
+              <option value="detective">Trinh thám</option>
+              <option value="boxset">Boxset</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo trạng thái hiển thị</span>
+            <select id="admin-book-visibility-filter">
+              <option value="all">Tất cả trạng thái</option>
+              <option value="active">Đang hiển thị</option>
+              <option value="hidden">Đã ẩn</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Lọc theo tình trạng hàng</span>
+            <select id="admin-book-stock-filter">
+              <option value="all">Tất cả tình trạng hàng</option>
+              <option value="in-stock">Còn hàng</option>
+              <option value="out-of-stock">Hết hàng</option>
+            </select>
+          </label>
+        </div>
+        <p id="admin-book-count" class="admin-catalog-count" aria-live="polite"></p>
+        <div id="admin-book-list" class="admin-book-list"></div>
+      </section>
       <p class="admin-note">Xóa sẽ ẩn sách khỏi cửa hàng nhưng vẫn giữ dữ liệu đơn hàng cũ.</p>
     </section>
   </div>

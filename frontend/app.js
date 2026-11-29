@@ -76,6 +76,11 @@ const bookImportSummary = document.getElementById("book-import-summary");
 const bookImportErrors = document.getElementById("book-import-errors");
 const bookImportPreviewBody = document.getElementById("book-import-preview-body");
 const bookImportSubmitBtn = document.getElementById("book-import-submit-btn");
+const adminBookSearch = document.getElementById("admin-book-search");
+const adminBookCategoryFilter = document.getElementById("admin-book-category-filter");
+const adminBookVisibilityFilter = document.getElementById("admin-book-visibility-filter");
+const adminBookStockFilter = document.getElementById("admin-book-stock-filter");
+const adminBookCount = document.getElementById("admin-book-count");
 let pendingBookImports = [];
 
 let books = bookCards.map((card, index) => ({
@@ -105,6 +110,14 @@ const supabaseClient = window.supabase && supabaseConfig
   : null;
 let catalogRows = [];
 let catalogGroups = [];
+let adminCatalogRows = [];
+const expandedAdminSeries = new Set();
+const adminBookCategoryLabels = new Map([
+  ["manga", "Manga"],
+  ["lightnovel", "Light Novel"],
+  ["detective", "Trinh thám"],
+  ["boxset", "Boxset"]
+]);
 const viewedBooksStorageKey = "bookstore-viewed-books";
 const maxViewedBooks = 8;
 let viewedBookKeys = loadViewedBookKeys();
@@ -1067,63 +1080,123 @@ function editBookInAdminForm(book) {
 }
 
 function renderAdminBookList(rows) {
+  adminCatalogRows = rows;
+  applyAdminBookFilters();
+}
+
+function applyAdminBookFilters() {
   adminBookList.replaceChildren();
-  if (rows.length === 0) {
+  const query = normalizeText(adminBookSearch.value);
+  const category = adminBookCategoryFilter.value;
+  const visibility = adminBookVisibilityFilter.value;
+  const stock = adminBookStockFilter.value;
+  const filteredRows = adminCatalogRows.filter((book) => {
+    const searchText = normalizeText(`${book.title} ${book.author} ${book.publisher} ${book.id}`);
+    return (!query || searchText.includes(query))
+      && (category === "all" || book.category === category)
+      && (visibility === "all" || (visibility === "active" ? book.is_active : !book.is_active))
+      && (stock === "all" || (stock === "in-stock" ? book.in_stock : !book.in_stock));
+  });
+  const groups = groupBooksBySeries(filteredRows)
+    .sort((left, right) => left.title.localeCompare(right.title, "vi"));
+  adminBookCount.textContent = `Hiển thị ${filteredRows.length}/${adminCatalogRows.length} tập hoặc phiên bản · ${groups.length} bộ truyện`;
+
+  if (adminCatalogRows.length === 0 || filteredRows.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty-cart";
-    empty.textContent = "Chưa có sách trong danh mục.";
+    empty.textContent = adminCatalogRows.length === 0
+      ? "Chưa có sách trong danh mục."
+      : "Không tìm thấy truyện phù hợp với bộ lọc.";
     adminBookList.appendChild(empty);
     return;
   }
 
-  rows.forEach((book) => {
-    const row = document.createElement("article");
-    row.className = "admin-book-row";
-    const details = document.createElement("div");
-    const title = document.createElement("strong");
-    title.textContent = book.title;
-    const meta = document.createElement("p");
-    meta.textContent = `${formatPrice(book.price)} · ${book.is_active ? (book.in_stock ? "Còn hàng" : "Hết hàng") : "Đã ẩn"}`;
-    details.append(title, meta);
-
-    const actions = document.createElement("div");
-    actions.className = "admin-book-actions";
-    const editButton = document.createElement("button");
-    editButton.type = "button";
-    editButton.className = "cart-action";
-    editButton.textContent = "Sửa";
-    editButton.addEventListener("click", () => editBookInAdminForm(book));
-
-    const visibilityButton = document.createElement("button");
-    visibilityButton.type = "button";
-    visibilityButton.className = "cart-action";
-    visibilityButton.textContent = book.is_active ? "Xóa" : "Khôi phục";
-    visibilityButton.addEventListener("click", async () => {
-      const nextActive = !book.is_active;
-      const prompt = nextActive
-        ? `Khôi phục “${book.title}” về cửa hàng?`
-        : `Ẩn “${book.title}” khỏi cửa hàng? Lịch sử đơn hàng vẫn được giữ.`;
-      if (!window.confirm(prompt)) return;
-      const { error } = await supabaseClient
-        .from("book_catalog")
-        .update({ is_active: nextActive, updated_at: new Date().toISOString() })
-        .eq("id", book.id);
-      if (error) {
-        setAdminMessage(`Không thể cập nhật sách: ${error.message}`, true);
-        return;
-      }
-      try {
-        await refreshAdminCatalog();
-        setAdminMessage(nextActive ? "Đã khôi phục sách." : "Đã ẩn sách khỏi cửa hàng.");
-      } catch (refreshError) {
-        console.error("Đã cập nhật trạng thái nhưng không tải lại danh sách:", refreshError);
-        setAdminMessage("Đã cập nhật sách nhưng không tải lại được danh sách. Hãy đóng rồi mở lại trang quản trị.", true);
-      }
+  groups.forEach((group) => {
+    const series = document.createElement("details");
+    series.className = "admin-series-group";
+    series.open = expandedAdminSeries.has(group.key);
+    series.addEventListener("toggle", () => {
+      if (series.open) expandedAdminSeries.add(group.key);
+      else expandedAdminSeries.delete(group.key);
     });
 
-    actions.append(editButton, visibilityButton);
-    row.append(details, actions);
-    adminBookList.appendChild(row);
+    const summary = document.createElement("summary");
+    summary.className = "admin-series-summary";
+    const title = document.createElement("strong");
+    title.textContent = group.title;
+    const groupCategories = [...new Set(group.books.map((book) =>
+      adminBookCategoryLabels.get(book.category) || book.category || "Chưa phân loại"
+    ))];
+    const groupInfo = document.createElement("span");
+    groupInfo.className = "admin-series-info";
+    groupInfo.textContent = `${group.books.length} tập/phiên bản · ${groupCategories.join(", ")}`;
+    summary.append(title, groupInfo);
+    series.appendChild(summary);
+
+    const volumeList = document.createElement("div");
+    volumeList.className = "admin-series-volume-list";
+    const orderedBooks = [...group.books].sort((left, right) => {
+      const leftVolume = getVolumeNumber(left.title);
+      const rightVolume = getVolumeNumber(right.title);
+      if (leftVolume !== null && rightVolume !== null && leftVolume !== rightVolume) return leftVolume - rightVolume;
+      if (leftVolume !== null && rightVolume === null) return -1;
+      if (leftVolume === null && rightVolume !== null) return 1;
+      return left.title.localeCompare(right.title, "vi");
+    });
+    orderedBooks.forEach((book) => {
+      const row = document.createElement("article");
+      row.className = "admin-book-row";
+      const itemDetails = document.createElement("div");
+      const itemTitle = document.createElement("strong");
+      itemTitle.textContent = book.title;
+      const meta = document.createElement("p");
+      const visibilityLabel = book.is_active ? "Đang hiển thị" : "Đã ẩn";
+      const stockLabel = book.in_stock ? "Còn hàng" : "Hết hàng";
+      const categoryLabel = adminBookCategoryLabels.get(book.category) || book.category || "Chưa phân loại";
+      meta.textContent = `${categoryLabel} · ${formatPrice(book.price)} · ${stockLabel} · ${visibilityLabel}`;
+      itemDetails.append(itemTitle, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "admin-book-actions";
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "cart-action";
+      editButton.textContent = "Sửa";
+      editButton.addEventListener("click", () => editBookInAdminForm(book));
+
+      const visibilityButton = document.createElement("button");
+      visibilityButton.type = "button";
+      visibilityButton.className = "cart-action";
+      visibilityButton.textContent = book.is_active ? "Xóa" : "Khôi phục";
+      visibilityButton.addEventListener("click", async () => {
+        const nextActive = !book.is_active;
+        const prompt = nextActive
+          ? `Khôi phục “${book.title}” về cửa hàng?`
+          : `Ẩn “${book.title}” khỏi cửa hàng? Lịch sử đơn hàng vẫn được giữ.`;
+        if (!window.confirm(prompt)) return;
+        const { error } = await supabaseClient
+          .from("book_catalog")
+          .update({ is_active: nextActive, updated_at: new Date().toISOString() })
+          .eq("id", book.id);
+        if (error) {
+          setAdminMessage(`Không thể cập nhật sách: ${error.message}`, true);
+          return;
+        }
+        try {
+          await refreshAdminCatalog();
+          setAdminMessage(nextActive ? "Đã khôi phục sách." : "Đã ẩn sách khỏi cửa hàng.");
+        } catch (refreshError) {
+          console.error("Đã cập nhật trạng thái nhưng không tải lại danh sách:", refreshError);
+          setAdminMessage("Đã cập nhật sách nhưng không tải lại được danh sách. Hãy đóng rồi mở lại trang quản trị.", true);
+        }
+      });
+
+      actions.append(editButton, visibilityButton);
+      row.append(itemDetails, actions);
+      volumeList.appendChild(row);
+    });
+    series.appendChild(volumeList);
+    adminBookList.appendChild(series);
   });
 }
 
@@ -1427,6 +1500,11 @@ adminBackdrop.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !adminBackdrop.hidden) closeAdminPanel();
 });
+
+adminBookSearch.addEventListener("input", applyAdminBookFilters);
+adminBookCategoryFilter.addEventListener("change", applyAdminBookFilters);
+adminBookVisibilityFilter.addEventListener("change", applyAdminBookFilters);
+adminBookStockFilter.addEventListener("change", applyAdminBookFilters);
 
 downloadBookTemplateBtn.addEventListener("click", () => {
   try {
