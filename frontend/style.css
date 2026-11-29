@@ -48,6 +48,12 @@ body {
   align-items: center;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .logo {
   font-size: 1.3rem;
   font-weight: 700;
@@ -338,8 +344,53 @@ body {
   min-width: 0;
 }
 
+.news-page {
+  padding-top: 32px;
+  padding-bottom: 48px;
+}
+
+.news-page .section-title {
+  margin-bottom: 20px;
+}
+
+.news-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 20px;
+}
+
+.news-item {
+  padding: 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.news-category {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: #2563eb;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.news-item h2 {
+  margin-bottom: 8px;
+  font-size: 1.1rem;
+}
+
+.news-item p {
+  color: #64748b;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
 .home-books .section-title {
   margin: 32px 0 20px;
+}
+
+#viewed-books-grid {
+  padding-bottom: 0;
 }
 
 .section-title {
@@ -523,6 +574,22 @@ body {
 
 .account-toggle-btn:hover {
   background: #334155;
+}
+
+.admin-account-action {
+  width: calc(100% - 40px);
+  min-height: 42px;
+  margin: 0 20px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-account-action:hover {
+  background: #1d4ed8;
 }
 
 .cart-count {
@@ -964,6 +1031,97 @@ body {
   margin: 0;
 }
 
+.admin-import-section {
+  display: grid;
+  gap: 10px;
+  margin: 0 20px 20px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.admin-import-section > p {
+  color: #64748b;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.admin-import-section h3 {
+  font-size: 1rem;
+}
+
+.admin-import-note {
+  font-size: 0.8rem !important;
+}
+
+.admin-import-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.admin-import-file {
+  display: grid;
+  gap: 6px;
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.admin-import-file input {
+  max-width: 100%;
+  min-height: 40px;
+  padding: 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.admin-import-message,
+.admin-import-summary {
+  font-size: 0.88rem;
+}
+
+.admin-import-message.error,
+.admin-import-errors {
+  color: #b91c1c;
+}
+
+.admin-import-errors {
+  display: grid;
+  gap: 4px;
+  padding-left: 20px;
+  font-size: 0.84rem;
+}
+
+.admin-import-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-import-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 0.84rem;
+}
+
+.admin-import-table th,
+.admin-import-table td {
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-import-table th {
+  background: #f1f5f9;
+}
+
+.admin-import-section > .place-order-btn {
+  margin: 0;
+}
+
 .admin-book-list {
   display: grid;
   gap: 8px;
@@ -1171,13 +1329,13 @@ body {
     gap: 8px 14px;
   }
 
-  .cart-toggle-btn {
+  .header-actions {
     align-self: flex-end;
-    margin: 0;
   }
 
+  .cart-toggle-btn,
   .account-toggle-btn {
-    align-self: flex-end;
+    align-self: auto;
   }
 
   .catalog-toolbar {
@@ -1238,6 +1396,11 @@ body {
   .admin-form-wide,
   .admin-form-actions {
     grid-column: 1;
+  }
+
+  .admin-import-controls {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .admin-book-row {

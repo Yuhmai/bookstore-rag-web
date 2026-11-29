@@ -14,12 +14,14 @@
       <nav class="nav-links" aria-label="Điều hướng chính">
         <a id="nav-home-link" href="#home-page" class="active">Trang chủ</a>
         <a id="nav-catalog-link" href="#category-page">Danh mục</a>
+        <a id="nav-news-link" href="#news-page">Tin tức</a>
       </nav>
-      <button id="admin-toggle-btn" class="account-toggle-btn" type="button" hidden>Quản lý sách</button>
-      <button id="account-toggle-btn" class="account-toggle-btn" type="button">Đăng nhập</button>
-      <button id="cart-toggle-btn" class="cart-toggle-btn" aria-controls="cart-panel" aria-expanded="false">
-        🛒 Giỏ hàng <span id="cart-count" class="cart-count">0</span>
-      </button>
+      <div class="header-actions">
+        <button id="cart-toggle-btn" class="cart-toggle-btn" aria-controls="cart-panel" aria-expanded="false">
+          🛒 Giỏ hàng <span id="cart-count" class="cart-count">0</span>
+        </button>
+        <button id="account-toggle-btn" class="account-toggle-btn" type="button">Đăng nhập</button>
+      </div>
     </div>
   </header>
 
@@ -37,6 +39,10 @@
           <span aria-hidden="true">›</span>
         </button>
         <div id="featured-pagination" class="featured-pagination" aria-label="Chọn sách nổi bật"></div>
+      </section>
+      <section id="viewed-books-section" class="home-books viewed-books" aria-labelledby="viewed-books-title" hidden>
+        <h2 id="viewed-books-title" class="section-title">Lịch sử truyện đã xem</h2>
+        <div id="viewed-books-grid" class="book-grid"></div>
       </section>
       <section class="home-books" aria-label="Sách nổi bật tại cửa hàng">
         <h2 class="section-title">Sách Nổi Bật Tại Cửa Hàng</h2>
@@ -137,6 +143,27 @@
       </section>
     </div>
   </section>
+
+  <section class="container news-page" id="news-page" hidden>
+    <h1 class="section-title">Tin tức</h1>
+    <div class="news-grid">
+      <article class="news-item">
+        <span class="news-category">Sách mới</span>
+        <h2>Cập nhật sách mới</h2>
+        <p>Thông tin về các tựa sách vừa bổ sung sẽ được cập nhật tại đây.</p>
+      </article>
+      <article class="news-item">
+        <span class="news-category">Ấn bản</span>
+        <h2>Phiên bản đặc biệt</h2>
+        <p>Theo dõi các phiên bản đặc biệt và boxset trong danh mục sách.</p>
+      </article>
+      <article class="news-item">
+        <span class="news-category">Cửa hàng</span>
+        <h2>Thông báo mới</h2>
+        <p>Các cập nhật từ Yuhmai BookStore sẽ được đăng tại đây.</p>
+      </article>
+    </div>
+  </section>
   </main>
 
   <div id="book-details-backdrop" class="account-backdrop" hidden>
@@ -201,17 +228,20 @@
         </form>
       </div>
       <div id="account-details" hidden>
-        <form id="profile-form" class="account-form">
-          <h3>Thông tin nhận hàng</h3>
-          <label>Họ tên<input name="full_name" type="text" autocomplete="name" maxlength="120" required /></label>
-          <label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" maxlength="30" required /></label>
-          <label>Địa chỉ<input name="address" type="text" autocomplete="street-address" maxlength="300" required /></label>
-          <button class="place-order-btn" type="submit">Lưu hồ sơ</button>
-        </form>
-        <section class="order-history">
-          <h3>Lịch sử đơn hàng</h3>
-          <div id="order-history-list"></div>
-        </section>
+        <div id="customer-account-sections">
+          <form id="profile-form" class="account-form">
+            <h3>Thông tin nhận hàng</h3>
+            <label>Họ tên<input name="full_name" type="text" autocomplete="name" maxlength="120" required /></label>
+            <label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" maxlength="30" required /></label>
+            <label>Địa chỉ<input name="address" type="text" autocomplete="street-address" maxlength="300" required /></label>
+            <button class="place-order-btn" type="submit">Lưu hồ sơ</button>
+          </form>
+          <section class="order-history">
+            <h3>Lịch sử đơn hàng</h3>
+            <div id="order-history-list"></div>
+          </section>
+        </div>
+        <button id="admin-toggle-btn" class="admin-account-action" type="button" hidden>Quản lý sách</button>
         <button id="sign-out-btn" class="clear-cart-btn" type="button">Đăng xuất</button>
       </div>
     </section>
@@ -257,6 +287,32 @@
           <button id="cancel-book-edit-btn" class="clear-cart-btn" type="button" hidden>Hủy chỉnh sửa</button>
         </div>
       </form>
+      <section class="admin-import-section" aria-labelledby="book-import-title">
+        <h3 id="book-import-title">Nhập truyện từ Excel</h3>
+        <p>Tải mẫu Excel, điền thông tin rồi chọn file để xem trước trước khi thêm vào cửa hàng.</p>
+        <p class="admin-import-note">Danh mục: manga, lightnovel, detective, boxset. Phiên bản: regular, special, limited, boxset special. ID có thể để trống để tự tạo; ID trùng sẽ bị từ chối. Không nhập lại file có ID trống vì website sẽ tạo ID mới.</p>
+        <p class="admin-import-note">File được đọc trong trình duyệt; chỉ dữ liệu đã xác nhận mới được lưu vào cửa hàng.</p>
+        <div class="admin-import-controls">
+          <button id="download-book-template-btn" class="clear-cart-btn" type="button">Tải mẫu Excel</button>
+          <label class="admin-import-file">Chọn file Excel
+            <input id="book-import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+          </label>
+        </div>
+        <p id="book-import-message" class="admin-import-message" role="status" aria-live="polite"></p>
+        <div id="book-import-preview" hidden>
+          <p id="book-import-summary" class="admin-import-summary"></p>
+          <ul id="book-import-errors" class="admin-import-errors" hidden></ul>
+          <div class="admin-import-table-wrap">
+            <table class="admin-import-table">
+              <thead>
+                <tr><th>Tên sách</th><th>Tác giả</th><th>Danh mục</th><th>Giá</th><th>Phiên bản</th></tr>
+              </thead>
+              <tbody id="book-import-preview-body"></tbody>
+            </table>
+          </div>
+          <button id="book-import-submit-btn" class="place-order-btn" type="button" disabled>Thêm truyện vào cửa hàng</button>
+        </div>
+      </section>
       <div id="admin-book-list" class="admin-book-list"></div>
       <p class="admin-note">Xóa sẽ ẩn sách khỏi cửa hàng nhưng vẫn giữ dữ liệu đơn hàng cũ.</p>
     </section>
@@ -298,6 +354,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
   <script src="supabase-config.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

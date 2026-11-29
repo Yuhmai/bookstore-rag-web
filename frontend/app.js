@@ -15,7 +15,10 @@ const stockFilter = document.getElementById("stock-filter");
 const sortSelect = document.getElementById("sort-books");
 const homePage = document.getElementById("home-page");
 const categoryPage = document.getElementById("category-page");
+const newsPage = document.getElementById("news-page");
 const homeBookGrid = document.getElementById("home-book-grid");
+const viewedBooksSection = document.getElementById("viewed-books-section");
+const viewedBooksGrid = document.getElementById("viewed-books-grid");
 const bookGrid = document.querySelector("#category-page .book-grid");
 const featuredCarousel = document.getElementById("featured-carousel");
 const featuredTrack = document.getElementById("featured-track");
@@ -29,6 +32,7 @@ const catalogStatus = document.getElementById("catalog-status");
 const categoryLinks = Array.from(document.querySelectorAll(".category-sidebar a[data-category]"));
 const navHomeLink = document.getElementById("nav-home-link");
 const navCatalogLink = document.getElementById("nav-catalog-link");
+const navNewsLink = document.getElementById("nav-news-link");
 const categoryListToggle = document.getElementById("category-list-toggle");
 const categorySidebarList = document.getElementById("category-sidebar-list");
 let selectedCategory = "all";
@@ -53,6 +57,7 @@ const signUpForm = document.getElementById("sign-up-form");
 const showSignUpBtn = document.getElementById("show-sign-up-btn");
 const showSignInBtn = document.getElementById("show-sign-in-btn");
 const accountDetails = document.getElementById("account-details");
+const customerAccountSections = document.getElementById("customer-account-sections");
 const profileForm = document.getElementById("profile-form");
 const orderHistoryList = document.getElementById("order-history-list");
 const signOutBtn = document.getElementById("sign-out-btn");
@@ -63,6 +68,15 @@ const adminStatus = document.getElementById("admin-status");
 const bookAdminForm = document.getElementById("book-admin-form");
 const adminBookList = document.getElementById("admin-book-list");
 const cancelBookEditBtn = document.getElementById("cancel-book-edit-btn");
+const downloadBookTemplateBtn = document.getElementById("download-book-template-btn");
+const bookImportInput = document.getElementById("book-import-file");
+const bookImportMessage = document.getElementById("book-import-message");
+const bookImportPreview = document.getElementById("book-import-preview");
+const bookImportSummary = document.getElementById("book-import-summary");
+const bookImportErrors = document.getElementById("book-import-errors");
+const bookImportPreviewBody = document.getElementById("book-import-preview-body");
+const bookImportSubmitBtn = document.getElementById("book-import-submit-btn");
+let pendingBookImports = [];
 
 let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
@@ -83,6 +97,7 @@ let booksById = new Map(books.map((book) => [book.id, book]));
 const money = new Intl.NumberFormat("vi-VN");
 let cart = loadCart();
 let currentUser = null;
+let currentUserIsAdmin = null;
 let cartSyncQueue = Promise.resolve();
 const supabaseConfig = window.SUPABASE_CONFIG;
 const supabaseClient = window.supabase && supabaseConfig
@@ -90,6 +105,9 @@ const supabaseClient = window.supabase && supabaseConfig
   : null;
 let catalogRows = [];
 let catalogGroups = [];
+const viewedBooksStorageKey = "bookstore-viewed-books";
+const maxViewedBooks = 8;
+let viewedBookKeys = loadViewedBookKeys();
 let currentFeaturedSlide = 0;
 let featuredCarouselTimer = null;
 let lastBookCardTrigger = null;
@@ -185,6 +203,40 @@ function buildBookCard(group) {
   openButton.setAttribute("aria-label", `Xem chi tiết ${group.title}`);
   card.append(title, author, publisher, openButton);
   return card;
+}
+
+function loadViewedBookKeys() {
+  try {
+    const savedKeys = JSON.parse(localStorage.getItem(viewedBooksStorageKey) || "[]");
+    if (!Array.isArray(savedKeys) || !savedKeys.every((key) => typeof key === "string")) {
+      throw new TypeError("Dữ liệu lịch sử truyện đã xem không hợp lệ");
+    }
+    return [...new Set(savedKeys)].slice(0, maxViewedBooks);
+  } catch (error) {
+    console.error("Không thể đọc lịch sử truyện đã xem:", error);
+    return [];
+  }
+}
+
+function renderViewedBooks() {
+  const viewedGroups = viewedBookKeys
+    .map((key) => catalogGroups.find((group) => group.key === key))
+    .filter(Boolean);
+  viewedBooksSection.hidden = viewedGroups.length === 0;
+  viewedBooksGrid.replaceChildren(...viewedGroups.map(buildBookCard));
+}
+
+function recordViewedBook(group) {
+  viewedBookKeys = [
+    group.key,
+    ...viewedBookKeys.filter((key) => key !== group.key)
+  ].slice(0, maxViewedBooks);
+  try {
+    localStorage.setItem(viewedBooksStorageKey, JSON.stringify(viewedBookKeys));
+  } catch (error) {
+    console.error("Không thể lưu lịch sử truyện đã xem:", error);
+  }
+  renderViewedBooks();
 }
 
 function showFeaturedSlide(index) {
@@ -295,6 +347,7 @@ function renderBookCards() {
   bookCards = catalogGroups.map(buildBookCard);
   bookGrid.replaceChildren(...bookCards);
   homeBookGrid.replaceChildren(...catalogGroups.map(buildBookCard));
+  renderViewedBooks();
   filterAndSortBooks();
 }
 
@@ -483,13 +536,17 @@ function filterAndSortBooks() {
 
 function updatePageView() {
   const isCategoryPage = window.location.hash === "#category-page";
-  homePage.hidden = isCategoryPage;
+  const isNewsPage = window.location.hash === "#news-page";
+  const isHomePage = !isCategoryPage && !isNewsPage;
+  homePage.hidden = !isHomePage;
   categoryPage.hidden = !isCategoryPage;
-  navHomeLink.classList.toggle("active", !isCategoryPage);
+  newsPage.hidden = !isNewsPage;
+  navHomeLink.classList.toggle("active", isHomePage);
   navCatalogLink.classList.toggle("active", isCategoryPage);
+  navNewsLink.classList.toggle("active", isNewsPage);
   window.scrollTo(0, 0);
-  if (isCategoryPage) stopFeaturedCarousel();
-  else startFeaturedCarousel();
+  if (isHomePage) startFeaturedCarousel();
+  else stopFeaturedCarousel();
 }
 
 function updateBookDetails() {
@@ -512,6 +569,7 @@ function updateBookDetails() {
 
 function openBookDetails(group, trigger = null) {
   stopFeaturedCarousel();
+  recordViewedBook(group);
   const card = bookCards[catalogGroups.indexOf(group)];
   lastBookCardTrigger = trigger || card?.querySelector(".book-open-btn") || null;
   bookDetailsTitle.textContent = group.title;
@@ -576,6 +634,7 @@ function handleBookGridClick(event) {
 
 bookGrid.addEventListener("click", handleBookGridClick);
 homeBookGrid.addEventListener("click", handleBookGridClick);
+viewedBooksGrid.addEventListener("click", handleBookGridClick);
 
 bookDetailsCloseBtn.addEventListener("click", closeBookDetails);
 bookDetailsBackdrop.addEventListener("click", (event) => {
@@ -767,18 +826,220 @@ async function loadOrderHistory() {
 
 async function updateAdminVisibility() {
   adminToggleBtn.hidden = true;
-  if (!supabaseClient || !currentUser) return;
+  if (!supabaseClient || !currentUser) return false;
   const { data, error } = await supabaseClient.rpc("is_admin");
-  if (error) {
-    console.error("Không thể kiểm tra quyền quản trị:", error);
-    return;
-  }
-  adminToggleBtn.hidden = data !== true;
+  if (error) throw error;
+  const isAdmin = data === true;
+  adminToggleBtn.hidden = !isAdmin;
+  return isAdmin;
 }
 
 function setAdminMessage(message, isError = false) {
   adminStatus.textContent = message;
   adminStatus.classList.toggle("error", isError);
+}
+
+function setBookImportMessage(message, isError = false) {
+  bookImportMessage.textContent = message;
+  bookImportMessage.classList.toggle("error", isError);
+}
+
+function createBookId() {
+  return window.crypto.randomUUID
+    ? `book_${window.crypto.randomUUID()}`
+    : `book_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
+
+function normalizeImportHeader(value) {
+  return normalizeText(String(value ?? ""));
+}
+
+function getImportCell(row, columns, key) {
+  const columnIndex = columns[key];
+  return columnIndex === undefined ? "" : row[columnIndex] ?? "";
+}
+
+function parseImportPrice(value) {
+  if (typeof value === "number") return value;
+  const text = String(value ?? "")
+    .trim()
+    .replace(/(?:vnđ|vnd|₫)/gi, "")
+    .replace(/\s/g, "");
+  if (/^\d+$/.test(text)) return Number(text);
+  if (/^\d{1,3}(?:[.,]\d{3})+$/.test(text)) {
+    return Number(text.replace(/[.,]/g, ""));
+  }
+  return Number.NaN;
+}
+
+function parseImportStock(value) {
+  if (value === "" || value === null || value === undefined) return true;
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  const normalized = normalizeImportHeader(value);
+  if (["true", "1", "co", "con", "con hang"].includes(normalized)) return true;
+  if (["false", "0", "khong", "het", "het hang"].includes(normalized)) return false;
+  return null;
+}
+
+async function parseBookImportRows(sheetRows) {
+  if (sheetRows.length < 2) throw new Error("File Excel cần có hàng tiêu đề và ít nhất một hàng truyện.");
+  const headerAliases = new Map([
+    ["id", "id"], ["ma sach", "id"],
+    ["ten sach", "title"], ["ten truyen", "title"], ["title", "title"],
+    ["tac gia", "author"], ["author", "author"],
+    ["nxb", "publisher"], ["nha xuat ban", "publisher"], ["publisher", "publisher"],
+    ["danh muc", "category"], ["category", "category"],
+    ["gia", "price"], ["gia vnd", "price"], ["price", "price"],
+    ["phien ban", "edition"], ["edition", "edition"],
+    ["chi tiet phien ban", "edition_details"], ["qua tang chi tiet phien ban", "edition_details"], ["edition details", "edition_details"],
+    ["mo ta", "description"], ["description", "description"],
+    ["con hang", "in_stock"], ["con hang true false", "in_stock"], ["in stock", "in_stock"]
+  ]);
+  const columns = {};
+  sheetRows[0].forEach((header, index) => {
+    const key = headerAliases.get(normalizeImportHeader(header));
+    if (!key) return;
+    if (columns[key] !== undefined) throw new Error(`Cột "${String(header).trim()}" bị lặp trong hàng tiêu đề.`);
+    columns[key] = index;
+  });
+
+  const requiredColumns = ["title", "author", "publisher", "category", "price", "edition"];
+  const missingColumns = requiredColumns.filter((key) => columns[key] === undefined);
+  if (missingColumns.length > 0) {
+    throw new Error(`Thiếu cột bắt buộc: ${missingColumns.join(", ")}. Hãy tải mẫu Excel để xem tên cột chính xác.`);
+  }
+
+  const categories = new Map([
+    ["manga", "manga"],
+    ["light novel", "lightnovel"], ["lightnovel", "lightnovel"],
+    ["detective", "detective"], ["trinh tham", "detective"], ["tieu thuyet trinh tham", "detective"],
+    ["boxset", "boxset"]
+  ]);
+  const editions = new Map([
+    ["regular", "regular"], ["ban thuong", "regular"],
+    ["special", "special"], ["ban dac biet", "special"],
+    ["limited", "limited"], ["ban gioi han", "limited"],
+    ["boxset special", "boxset special"], ["boxset dac biet", "boxset special"]
+  ]);
+  const rows = [];
+  const errors = [];
+  const importedIds = new Set();
+
+  sheetRows.slice(1).forEach((cells, index) => {
+    if (!cells.some((cell) => String(cell ?? "").trim())) return;
+    const rowNumber = index + 2;
+    const rowErrors = [];
+    const title = String(getImportCell(cells, columns, "title")).trim();
+    const author = String(getImportCell(cells, columns, "author")).trim();
+    const publisher = String(getImportCell(cells, columns, "publisher")).trim();
+    const category = categories.get(normalizeImportHeader(getImportCell(cells, columns, "category")));
+    const edition = editions.get(normalizeImportHeader(getImportCell(cells, columns, "edition")));
+    const price = parseImportPrice(getImportCell(cells, columns, "price"));
+    const inStock = parseImportStock(getImportCell(cells, columns, "in_stock"));
+    const editionDetails = String(getImportCell(cells, columns, "edition_details")).trim();
+    const description = String(getImportCell(cells, columns, "description")).trim();
+    const providedId = String(getImportCell(cells, columns, "id")).trim();
+    const id = providedId || createBookId();
+
+    if (!title) rowErrors.push("thiếu Tên sách");
+    if (!author) rowErrors.push("thiếu Tác giả");
+    if (!publisher) rowErrors.push("thiếu Nhà xuất bản");
+    if (!category) rowErrors.push("Danh mục không hợp lệ");
+    if (!edition) rowErrors.push("Phiên bản không hợp lệ");
+    if (!Number.isSafeInteger(price) || price <= 0) rowErrors.push("Giá phải là số nguyên dương");
+    if (inStock === null) rowErrors.push("Còn hàng chỉ nhận TRUE/FALSE, Có/Không hoặc để trống");
+    if (title.length > 240) rowErrors.push("Tên sách vượt quá 240 ký tự");
+    if (author.length > 160) rowErrors.push("Tác giả vượt quá 160 ký tự");
+    if (publisher.length > 160) rowErrors.push("Nhà xuất bản vượt quá 160 ký tự");
+    if (editionDetails.length > 300) rowErrors.push("Chi tiết phiên bản vượt quá 300 ký tự");
+    if (description.length > 2000) rowErrors.push("Mô tả vượt quá 2000 ký tự");
+    if (importedIds.has(id)) rowErrors.push(`ID "${id}" bị lặp trong file`);
+    importedIds.add(id);
+
+    if (rowErrors.length > 0) {
+      errors.push(`Dòng ${rowNumber}: ${rowErrors.join("; ")}`);
+      return;
+    }
+
+    rows.push({
+      rowNumber,
+      book: {
+        id,
+        title,
+        author,
+        publisher,
+        category,
+        price,
+        edition,
+        edition_details: editionDetails,
+        description,
+        in_stock: inStock,
+        is_active: true,
+        updated_at: new Date().toISOString()
+      }
+    });
+  });
+
+  if (rows.length === 0 && errors.length === 0) {
+    errors.push("Không tìm thấy hàng truyện nào trong file.");
+  }
+
+  if (rows.length > 0) {
+    const ids = rows.map(({ book }) => book.id);
+    const { data, error } = await supabaseClient
+      .from("book_catalog")
+      .select("id")
+      .in("id", ids);
+    if (error) throw error;
+    const existingIds = new Set(data.map((book) => book.id));
+    rows.forEach(({ rowNumber, book }) => {
+      if (existingIds.has(book.id)) errors.push(`Dòng ${rowNumber}: ID "${book.id}" đã tồn tại; không có truyện nào được cập nhật.`);
+    });
+  }
+
+  return { rows, errors };
+}
+
+function renderBookImportPreview(rows, errors) {
+  bookImportPreview.hidden = false;
+  bookImportSummary.textContent = errors.length > 0
+    ? `${rows.length} dòng hợp lệ, ${errors.length} lỗi. Không thể nhập file có lỗi.`
+    : `Có ${rows.length} truyện hợp lệ${rows.length > 10 ? " (chỉ xem trước 10 dòng đầu)" : ""}.`;
+  bookImportErrors.replaceChildren(...errors.slice(0, 20).map((message) => {
+    const item = document.createElement("li");
+    item.textContent = message;
+    return item;
+  }));
+  if (errors.length > 20) {
+    const more = document.createElement("li");
+    more.textContent = `Còn ${errors.length - 20} lỗi khác.`;
+    bookImportErrors.appendChild(more);
+  }
+  bookImportErrors.hidden = errors.length === 0;
+  bookImportPreviewBody.replaceChildren(...rows.slice(0, 10).map(({ book }) => {
+    const row = document.createElement("tr");
+    [book.title, book.author, book.category, formatPrice(book.price), book.edition].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    return row;
+  }));
+  pendingBookImports = errors.length === 0 ? rows.map(({ book }) => book) : [];
+  bookImportSubmitBtn.disabled = pendingBookImports.length === 0;
+}
+
+function downloadBookImportTemplate() {
+  if (!window.XLSX) throw new Error("Không tải được thư viện Excel. Hãy tải lại trang rồi thử lại.");
+  const worksheet = window.XLSX.utils.aoa_to_sheet([[
+    "ID", "Tên sách", "Tác giả", "Nhà xuất bản", "Danh mục", "Giá (VNĐ)", "Phiên bản",
+    "Chi tiết phiên bản", "Mô tả", "Còn hàng (TRUE/FALSE)"
+  ]]);
+  worksheet["!cols"] = [{ wch: 30 }, { wch: 32 }, { wch: 22 }, { wch: 24 }, { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 32 }, { wch: 50 }, { wch: 22 }];
+  const workbook = window.XLSX.utils.book_new();
+  window.XLSX.utils.book_append_sheet(workbook, worksheet, "Danh sach truyen");
+  window.XLSX.writeFile(workbook, "mau-nhap-truyen.xlsx");
 }
 
 function resetBookAdminForm() {
@@ -899,12 +1160,72 @@ async function openAdminPanel() {
   }
 }
 
+async function previewBookImport(file) {
+  pendingBookImports = [];
+  bookImportSubmitBtn.disabled = true;
+  bookImportPreview.hidden = true;
+  bookImportErrors.replaceChildren();
+  setBookImportMessage("Đang kiểm tra file Excel...");
+  if (!supabaseClient || !currentUser || currentUserIsAdmin !== true) {
+    throw new Error("Bạn cần đăng nhập bằng tài khoản admin để nhập truyện.");
+  }
+  if (!window.XLSX) throw new Error("Không tải được thư viện Excel. Hãy tải lại trang rồi thử lại.");
+
+  const workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) throw new Error("File Excel không có trang tính.");
+  const sheetRows = window.XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
+    header: 1,
+    defval: "",
+    raw: true
+  });
+  const { rows, errors } = await parseBookImportRows(sheetRows);
+  renderBookImportPreview(rows, errors);
+  setBookImportMessage(
+    errors.length > 0 ? "File có lỗi; chưa có truyện nào được thêm." : "Kiểm tra thành công. Hãy xem lại dữ liệu rồi xác nhận nhập.",
+    errors.length > 0
+  );
+}
+
+async function submitBookImport() {
+  if (!supabaseClient || !currentUser || currentUserIsAdmin !== true) {
+    setBookImportMessage("Bạn cần đăng nhập bằng tài khoản admin để nhập truyện.", true);
+    return;
+  }
+  if (pendingBookImports.length === 0) return;
+
+  const importedCount = pendingBookImports.length;
+  bookImportSubmitBtn.disabled = true;
+  setBookImportMessage("Đang thêm truyện vào cửa hàng...");
+  try {
+    const { error } = await supabaseClient.from("book_catalog").insert(pendingBookImports);
+    if (error) throw error;
+    pendingBookImports = [];
+    bookImportInput.value = "";
+    bookImportPreview.hidden = true;
+    try {
+      await refreshAdminCatalog();
+    } catch (refreshError) {
+      console.error("Đã nhập truyện nhưng không tải lại danh sách:", refreshError);
+      setBookImportMessage(`Đã thêm ${importedCount} truyện nhưng không tải lại được danh sách: ${refreshError.message}`, true);
+      return;
+    }
+    setBookImportMessage(`Đã thêm ${importedCount} truyện vào cửa hàng.`);
+  } catch (error) {
+    console.error("Không thể nhập truyện từ Excel:", error);
+    setBookImportMessage(`Không thể nhập truyện: ${error.message}`, true);
+  } finally {
+    bookImportSubmitBtn.disabled = pendingBookImports.length === 0;
+  }
+}
+
 async function handleAuthSession(session) {
   const nextUser = session?.user || null;
   if (currentUser?.id === nextUser?.id) return;
 
   if (!nextUser) {
     currentUser = null;
+    currentUserIsAdmin = null;
     cart = new Map();
     try {
       localStorage.removeItem("bookstore-cart");
@@ -913,6 +1234,7 @@ async function handleAuthSession(session) {
     }
     accountToggleBtn.textContent = "Đăng nhập";
     adminToggleBtn.hidden = true;
+    customerAccountSections.hidden = false;
     authForms.hidden = false;
     accountDetails.hidden = true;
     renderCart();
@@ -921,6 +1243,7 @@ async function handleAuthSession(session) {
 
   const guestCart = new Map(cart);
   currentUser = nextUser;
+  currentUserIsAdmin = null;
   try {
     localStorage.removeItem("bookstore-cart");
   } catch (error) {
@@ -929,24 +1252,42 @@ async function handleAuthSession(session) {
   accountToggleBtn.textContent = "Tài khoản";
   authForms.hidden = true;
   accountDetails.hidden = false;
+  customerAccountSections.hidden = true;
+  adminToggleBtn.hidden = true;
   setAccountMessage(`Đã đăng nhập: ${currentUser.email || ""}`);
-  const results = await Promise.allSettled([
-    loadProfile(),
+  const [cartResult, adminResult] = await Promise.allSettled([
     restoreAccountCart(currentUser.id, guestCart),
-    loadOrderHistory()
+    updateAdminVisibility()
   ]);
-  const sections = ["hồ sơ", "giỏ hàng", "lịch sử đơn hàng"];
-  const failures = results.flatMap((result, index) => {
-    if (result.status === "fulfilled") return [];
-    console.error(`Không thể tải ${sections[index]} từ Supabase:`, result.reason);
-    return [`${sections[index]}: ${result.reason.message || "Lỗi không xác định"}`];
-  });
+  const failures = [];
+  if (cartResult.status === "rejected") {
+    console.error("Không thể tải giỏ hàng từ Supabase:", cartResult.reason);
+    failures.push(`giỏ hàng: ${cartResult.reason.message || "Lỗi không xác định"}`);
+  }
+  if (adminResult.status === "rejected") {
+    console.error("Không thể kiểm tra quyền quản trị:", adminResult.reason);
+    failures.push(`quyền tài khoản: ${adminResult.reason.message || "Lỗi không xác định"}`);
+  } else {
+    currentUserIsAdmin = adminResult.value;
+    customerAccountSections.hidden = currentUserIsAdmin;
+    if (!currentUserIsAdmin) {
+      const customerResults = await Promise.allSettled([
+        loadProfile(),
+        loadOrderHistory()
+      ]);
+      const sections = ["hồ sơ", "lịch sử đơn hàng"];
+      customerResults.forEach((result, index) => {
+        if (result.status === "fulfilled") return;
+        console.error(`Không thể tải ${sections[index]} từ Supabase:`, result.reason);
+        failures.push(`${sections[index]}: ${result.reason.message || "Lỗi không xác định"}`);
+      });
+    }
+  }
   if (failures.length > 0) {
     setAccountMessage(`Không tải được ${failures.join(" | ")}`, true);
   } else {
     setAccountMessage(`Đã đăng nhập: ${currentUser.email || ""}`);
   }
-  await updateAdminVisibility();
 }
 
 function openAccount() {
@@ -1087,6 +1428,35 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !adminBackdrop.hidden) closeAdminPanel();
 });
 
+downloadBookTemplateBtn.addEventListener("click", () => {
+  try {
+    downloadBookImportTemplate();
+    setBookImportMessage("Đã tải mẫu Excel.");
+  } catch (error) {
+    console.error("Không thể tạo mẫu Excel:", error);
+    setBookImportMessage(`Không thể tải mẫu Excel: ${error.message}`, true);
+  }
+});
+
+bookImportInput.addEventListener("change", async () => {
+  const file = bookImportInput.files[0];
+  if (!file) return;
+  pendingBookImports = [];
+  bookImportSubmitBtn.disabled = true;
+  bookImportPreview.hidden = true;
+  bookImportInput.disabled = true;
+  try {
+    if (!/\.xlsx$/i.test(file.name)) throw new Error("Chỉ hỗ trợ file Excel .xlsx.");
+    await previewBookImport(file);
+  } catch (error) {
+    console.error("Không thể kiểm tra file Excel:", error);
+    setBookImportMessage(`Không thể kiểm tra file: ${error.message}`, true);
+  } finally {
+    bookImportInput.disabled = false;
+  }
+});
+
+bookImportSubmitBtn.addEventListener("click", submitBookImport);
 cancelBookEditBtn.addEventListener("click", resetBookAdminForm);
 bookAdminForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1099,9 +1469,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
   }
 
   const existingId = String(formData.get("id") || "");
-  const id = existingId || (window.crypto.randomUUID
-    ? `book_${window.crypto.randomUUID()}`
-    : `book_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+  const id = existingId || createBookId();
   const book = {
     id,
     title: String(formData.get("title")).trim(),
@@ -1275,6 +1643,14 @@ placeOrderBtn.addEventListener("click", async () => {
   if (!currentUser) {
     openAccount();
     setAccountMessage("Đăng nhập để tạo đơn và lưu lịch sử đơn hàng.");
+    return;
+  }
+  if (currentUserIsAdmin === null) {
+    setCartStatus("Đang xác minh quyền tài khoản. Vui lòng thử lại sau giây lát.", true);
+    return;
+  }
+  if (currentUserIsAdmin) {
+    setCartStatus("Tài khoản quản trị không dùng chức năng đặt hàng. Vui lòng đăng nhập bằng tài khoản khách hàng.", true);
     return;
   }
   if (cart.size === 0) return;
