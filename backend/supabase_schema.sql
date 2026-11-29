@@ -247,6 +247,7 @@ create table if not exists public.book_catalog (
   description text not null default '',
   image_url text not null default '',
   is_active boolean not null default true,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
@@ -260,7 +261,16 @@ alter table public.book_catalog
   add column if not exists image_url text not null default '',
   add column if not exists is_active boolean not null default true,
   add column if not exists updated_at timestamptz not null default now(),
-  add column if not exists series_id text;
+  add column if not exists series_id text,
+  add column if not exists created_at timestamptz;
+
+update public.book_catalog
+set created_at = coalesce(created_at, updated_at, now())
+where created_at is null;
+
+alter table public.book_catalog
+  alter column created_at set default now(),
+  alter column created_at set not null;
 
 create or replace function public.attach_book_series()
 returns trigger
