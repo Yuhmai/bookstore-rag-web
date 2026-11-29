@@ -341,6 +341,7 @@ as $$
 declare
   v_series_key text;
   v_series_id text;
+  v_title_key text;
 begin
   if auth.uid() is not null and not public.is_admin() then
     raise exception 'Bạn không có quyền thêm tập truyện.';
@@ -380,7 +381,12 @@ begin
     select series_key into v_series_key
       from public.book_series
       where id = new.series_id;
-    if not found or v_series_key <> public.book_series_key(new.title) then
+    if not found then
+      raise exception 'Tập không khớp với truyện đã chọn.';
+    end if;
+    v_title_key := public.book_series_key(new.title);
+    if v_title_key <> v_series_key
+      and pg_catalog.left(v_title_key, pg_catalog.char_length(v_series_key) + 1) <> (v_series_key || ' ') then
       raise exception 'Tập không khớp với truyện đã chọn.';
     end if;
   end if;
