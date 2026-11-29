@@ -65,6 +65,7 @@ const adminToggleBtn = document.getElementById("admin-toggle-btn");
 const adminBackdrop = document.getElementById("admin-backdrop");
 const adminCloseBtn = document.getElementById("admin-close-btn");
 const adminStatus = document.getElementById("admin-status");
+const adminToast = document.getElementById("admin-toast");
 const bookAdminForm = document.getElementById("book-admin-form");
 const adminBookList = document.getElementById("admin-book-list");
 const cancelBookEditBtn = document.getElementById("cancel-book-edit-btn");
@@ -82,6 +83,8 @@ const adminBookVisibilityFilter = document.getElementById("admin-book-visibility
 const adminBookStockFilter = document.getElementById("admin-book-stock-filter");
 const adminBookCount = document.getElementById("admin-book-count");
 let pendingBookImports = [];
+let adminToastDismissTimer = null;
+let adminToastHideTimer = null;
 
 let books = bookCards.map((card, index) => ({
   id: card.dataset.id,
@@ -852,6 +855,20 @@ function setAdminMessage(message, isError = false) {
   adminStatus.classList.toggle("error", isError);
 }
 
+function showAdminToast(message) {
+  window.clearTimeout(adminToastDismissTimer);
+  window.clearTimeout(adminToastHideTimer);
+  adminToast.textContent = message;
+  adminToast.hidden = false;
+  adminToast.classList.add("visible");
+  adminToastDismissTimer = window.setTimeout(() => {
+    adminToast.classList.remove("visible");
+    adminToastHideTimer = window.setTimeout(() => {
+      adminToast.hidden = true;
+    }, 180);
+  }, 1800);
+}
+
 function setBookImportMessage(message, isError = false) {
   bookImportMessage.textContent = message;
   bookImportMessage.classList.toggle("error", isError);
@@ -1184,7 +1201,8 @@ function applyAdminBookFilters() {
         }
         try {
           await refreshAdminCatalog();
-          setAdminMessage(nextActive ? "Đã khôi phục sách." : "Đã ẩn sách khỏi cửa hàng.");
+          setAdminMessage("");
+          showAdminToast(nextActive ? "Đã khôi phục sách." : "Đã ẩn sách khỏi cửa hàng.");
         } catch (refreshError) {
           console.error("Đã cập nhật trạng thái nhưng không tải lại danh sách:", refreshError);
           setAdminMessage("Đã cập nhật sách nhưng không tải lại được danh sách. Hãy đóng rồi mở lại trang quản trị.", true);
@@ -1283,7 +1301,8 @@ async function submitBookImport() {
       setBookImportMessage(`Đã thêm ${importedCount} truyện nhưng không tải lại được danh sách: ${refreshError.message}`, true);
       return;
     }
-    setBookImportMessage(`Đã thêm ${importedCount} truyện vào cửa hàng.`);
+    setBookImportMessage("");
+    showAdminToast(`Đã thêm ${importedCount} truyện vào cửa hàng.`);
   } catch (error) {
     console.error("Không thể nhập truyện từ Excel:", error);
     setBookImportMessage(`Không thể nhập truyện: ${error.message}`, true);
@@ -1575,7 +1594,8 @@ bookAdminForm.addEventListener("submit", async (event) => {
     if (error) throw error;
     resetBookAdminForm();
     await refreshAdminCatalog();
-    setAdminMessage(existingId ? "Đã cập nhật sách." : "Đã thêm sách mới.");
+    setAdminMessage("");
+    showAdminToast(existingId ? "Đã cập nhật sách." : "Đã thêm sách mới.");
   } catch (error) {
     console.error("Không thể lưu sản phẩm:", error);
     setAdminMessage(`Không thể lưu sách: ${error.message}`, true);
