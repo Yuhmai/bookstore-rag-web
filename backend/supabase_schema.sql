@@ -482,7 +482,7 @@ values
   ('book_02', 'Thám Tử Lừng Danh Conan - Tập 100', 'Gosho Aoyama', 'NXB Kim Đồng', 'detective', 25000, 'regular', 'Bản Thường', 'Conan cùng những người bạn tiếp tục đối mặt với các vụ án mới và vận dụng khả năng suy luận để tìm ra sự thật.', true, true),
   ('book_03', 'Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5', 'Fuse', 'Skybooks', 'lightnovel', 115000, 'regular', 'Bản Thường', 'Trong lúc Rimuru vắng mặt, Tempest nhận tin một nhóm người có vũ trang đang tiến đến.', true, true),
   ('book_04', 'Dáng Hình Thanh Âm (Boxset 7 Tập)', 'Yoshitoki Oima', 'NXB Trẻ', 'boxset', 245000, 'boxset special', 'Hộp cứng + 7 Postcard + Sổ tay', 'Câu chuyện về sự chuộc lỗi, tình bạn và sự thấu cảm giữa Ishida và Nishimiya.', true, true),
-  ('book_05', 'Spy x Family - Gia Đình Điệp Viên - Tập 12', 'Tatsuya Endo', 'NXB Kim Đồng', 'manga', 25000, 'regular', 'Bản Thường (Kèm Thẻ Anya)', 'Twilight lập một gia đình giả với nữ sát thủ và cô bé ngoại cảm Anya.', false, true)
+  ('book_05', 'Spy x Family - Gia Đình Điệp Viên - Tập 12', 'Tatsuya Endo', 'NXB Kim Đồng', 'manga', 25000, 'regular', 'Bản Thường (Kèm Thẻ Anya)', 'Twilight lập một gia đình giả với nữ sát thủ và cô bé ngoại cảm Anya.', true, true)
 on conflict (id) do update
   set author = case when book_catalog.author = '' then excluded.author else book_catalog.author end,
       publisher = case when book_catalog.publisher = '' then excluded.publisher else book_catalog.publisher end,

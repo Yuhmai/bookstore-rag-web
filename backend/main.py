@@ -1,9 +1,12 @@
 ﻿import asyncio
+import json
 import os
 import re
 import unicodedata
 import traceback
 from collections import OrderedDict
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,6 +25,11 @@ client = genai.Client(
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index("bookstore-index")
 FRONTEND_URL = "https://bookstore-rag-web.vercel.app"
+SUPABASE_URL = os.getenv("SUPABASE_URL", "https://aotexuwqlsitvcdndatg.supabase.co").rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.getenv(
+    "SUPABASE_PUBLISHABLE_KEY",
+    "sb_publishable_f5ZBHt3HTCNRMbTVITq4yQ__9jWMG4Y",
+)
 
 DEFAULT_MODELS = [
     "models/gemini-flash-lite-latest",
@@ -132,6 +140,67 @@ def query_pinecone_sync(vector: list[float], top_k: int = 3) -> list[dict]:
                 meta["id"] = str(match_id)
             results.append(meta)
     return results
+
+
+def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
+    product_ids = list(dict.fromkeys(
+        str(meta.get("id", "")).strip()
+        for meta in docs_meta
+        if str(meta.get("id", "")).strip()
+    ))
+    if not product_ids:
+        return []
+
+    product_filter = "in.(" + ",".join(f'"{product_id}"' for product_id in product_ids) + ")"
+    query = urlencode({
+        "id": product_filter,
+        "select": "id,title,price,in_stock,edition_details,is_active",
+    })
+    request = Request(
+        f"{SUPABASE_URL}/rest/v1/book_catalog?{query}",
+        headers={
+            "apikey": SUPABASE_PUBLISHABLE_KEY,
+            "Authorization": f"Bearer {SUPABASE_PUBLISHABLE_KEY}",
+            "Accept": "application/json",
+        },
+    )
+    with urlopen(request, timeout=8) as response:
+        inventory_rows = json.loads(response.read().decode("utf-8"))
+
+    inventory_by_id = {
+        str(row["id"]): row
+        for row in inventory_rows
+        if row.get("is_active") is not False
+    }
+
+    refreshed_docs = []
+    for metadata in docs_meta:
+        product_id = str(metadata.get("id", "")).strip()
+        row = inventory_by_id.get(product_id)
+        if not row:
+            continue
+
+        updated = dict(metadata)
+        updated["title"] = row.get("title") or updated.get("title", "")
+        updated["price"] = row.get("price")
+        updated["in_stock"] = row.get("in_stock") is True
+        updated["edition_details"] = row.get("edition_details") or updated.get("edition_details", "")
+
+        price_line = (
+            f"Giá bán: {int(row['price']):,} VNĐ | "
+            f"Trạng thái kho: {'Còn hàng' if row.get('in_stock') is True else 'Tạm hết hàng'}"
+        )
+        text_lines = str(updated.get("text", "")).splitlines()
+        for line_index, line in enumerate(text_lines):
+            if line.strip().lower().startswith("giá bán:"):
+                text_lines[line_index] = price_line
+                break
+        else:
+            text_lines.append(price_line)
+        updated["text"] = "\n".join(text_lines)
+        refreshed_docs.append(updated)
+
+    return refreshed_docs
 
 
 def generate_fast_reply_sync(model_name: str, prompt: str) -> str:
@@ -278,9 +347,10 @@ Bạn là "Thủ thư AI" - trợ lý tư vấn bán hàng chuyên nghiệp, th�
 Quy tắc trả lời bắt buộc:
 1. Chỉ sử dụng thông tin sách được cung cấp trong phần DỮ LIỆU KHO SÁCH bên dưới để tư vấn. Tuyệt đối không tự bịa ra sách hoặc giá bán không có trong dữ liệu.
 2. Tập trung giới thiệu cuốn sách khớp nhất với nhu cầu khách hỏi, nêu rõ: **Tên sách**, **Tác giả**, **Nhà xuất bản**, **Giá bán**, **Phiên bản & Quà tặng kèm**, **Trạng thái kho** và tóm tắt ngắn gọn sức hấp dẫn của truyện.
-3. Tuyệt đối không tự viết hoặc đoán đường dẫn đặt mua. Hệ thống sẽ tự gắn link chính xác sau câu trả lời.
-4. Nếu sách khách hỏi đang ở trạng thái "Tạm hết hàng" hoặc không có trong dữ liệu, hãy lịch sự thông báo và gợi ý cuốn khác phù hợp đang có trong dữ liệu.
-5. Trình bày bằng Tiếng Việt tự nhiên, súc tích, sử dụng gạch đầu dòng và in đậm các thông tin quan trọng cho dễ đọc.
+3. Với tình trạng kho và giá bán, chỉ dùng số liệu đã được hệ thống cập nhật trực tiếp từ danh mục hiện tại. Không được dựa vào trạng thái cũ trong dữ liệu truy xuất.
+4. Tuyệt đối không tự viết hoặc đoán đường dẫn đặt mua. Hệ thống sẽ tự gắn link chính xác sau câu trả lời.
+5. Nếu sách khách hỏi đang ở trạng thái "Tạm hết hàng" hoặc không có trong dữ liệu, hãy lịch sự thông báo và gợi ý cuốn khác phù hợp đang có trong dữ liệu.
+6. Trình bày bằng Tiếng Việt tự nhiên, súc tích, sử dụng gạch đầu dòng và in đậm các thông tin quan trọng cho dễ đọc.
 """
 
 
@@ -304,11 +374,6 @@ async def chat_endpoint(req: ChatRequest):
     if len(clean_msg) > 1000:
         raise HTTPException(status_code=400, detail="Câu hỏi quá dài (tối đa 1000 ký tự).")
 
-    cache_key = "v2-internal-links:" + " ".join(clean_msg.lower().split())
-    cached = get_cached_reply(cache_key)
-    if cached:
-        return {"reply": cached}
-
     try:
         # Bước 1: Mã hóa câu hỏi thành véc-tơ 768 chiều trong threadpool với timeout cứng 12s
         q_emb = await asyncio.wait_for(
@@ -321,6 +386,24 @@ async def chat_endpoint(req: ChatRequest):
             asyncio.to_thread(query_pinecone_sync, q_emb, 3),
             timeout=10.0,
         )
+        docs_meta = await asyncio.wait_for(
+            asyncio.to_thread(refresh_inventory_sync, docs_meta),
+            timeout=10.0,
+        )
+        inventory_snapshot = "|".join(
+            f"{meta['id']}:{meta.get('price')}:{int(meta.get('in_stock', False))}"
+            for meta in docs_meta
+        )
+        cache_key = (
+            "v3-live-inventory:"
+            + " ".join(clean_msg.lower().split())
+            + ":"
+            + inventory_snapshot
+        )
+        cached = get_cached_reply(cache_key)
+        if cached:
+            return {"reply": cached}
+
         context_parts = []
         for meta in docs_meta:
             text = str(meta.get("text", "")).strip()
