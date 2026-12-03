@@ -1,5 +1,7 @@
 ﻿import asyncio
 import os
+import re
+import unicodedata
 import traceback
 from collections import OrderedDict
 from dotenv import load_dotenv
@@ -182,6 +184,74 @@ def build_fallback_reply_from_docs(docs_meta: list[dict]) -> str:
     return "\n".join(lines).strip()
 
 
+def normalize_title(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text)
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    normalized = normalized.lower()
+    return re.sub(r"[^a-z0-9]+", " ", normalized).strip()
+
+
+def get_reply_product_docs(reply_text: str, docs_meta: list[dict]) -> list[dict]:
+    """Chỉ giữ các đầu sách thực sự xuất hiện trong câu trả lời để gắn đúng link đặt mua."""
+    normalized_reply = normalize_title(reply_text)
+    matched = []
+
+    for meta in docs_meta:
+        title = str(meta.get("title", "")).strip()
+        if not title:
+            continue
+
+        title_normalized = normalize_title(title)
+        title_variants = [
+            title_normalized,
+            re.split(r"\s*(?:-\s*(?:tập|trọn bộ)|(?:tập|boxset)\s+\d)", title_normalized, maxsplit=1)[0].strip(),
+            " ".join(title_normalized.split()[:4]),
+        ]
+        if any(variant and len(variant) >= 5 and variant in normalized_reply for variant in title_variants):
+            matched.append(meta)
+
+    if matched:
+        return matched[:2]
+    return docs_meta[:1]
+
+
+def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) -> str:
+    """Loại bỏ link mua do mô hình tự tạo và thay bằng URL từ metadata Pinecone."""
+    reply_text = re.sub(
+        r"\[Đặt mua tại đây\]\(https?://[^)\s]+\)",
+        "",
+        reply_text,
+        flags=re.IGNORECASE,
+    )
+    reply_text = re.sub(
+        r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
+        lambda match: match.group(1),
+        reply_text,
+    )
+
+    product_docs = get_reply_product_docs(reply_text, docs_meta)
+    purchase_lines = []
+    seen_urls = set()
+
+    for meta in product_docs:
+        title = str(meta.get("title", "")).strip()
+        url = str(meta.get("url", "")).strip()
+        if not url or not re.match(r"https?://", url, flags=re.IGNORECASE):
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        label = f"Đặt mua {title}" if title else "Đặt mua tại đây"
+        purchase_lines.append(f"- [{label}]({url})")
+
+    if not purchase_lines:
+        return reply_text.strip()
+
+    cleaned = reply_text.strip()
+    cleaned = re.sub(r"(?:\n\s*){3,}", "\n\n", cleaned).strip()
+    return f"{cleaned}\n\n" + "\n".join(purchase_lines)
+
+
 app = FastAPI(title="Bookstore AI Chatbot API")
 
 app.add_middleware(
@@ -202,7 +272,7 @@ Bạn là "Thủ thư AI" - trợ lý tư vấn bán hàng chuyên nghiệp, th�
 Quy tắc trả lời bắt buộc:
 1. Chỉ sử dụng thông tin sách được cung cấp trong phần DỮ LIỆU KHO SÁCH bên dưới để tư vấn. Tuyệt đối không tự bịa ra sách hoặc giá bán không có trong dữ liệu.
 2. Tập trung giới thiệu cuốn sách khớp nhất với nhu cầu khách hỏi, nêu rõ: **Tên sách**, **Tác giả**, **Nhà xuất bản**, **Giá bán**, **Phiên bản & Quà tặng kèm**, **Trạng thái kho** và tóm tắt ngắn gọn sức hấp dẫn của truyện.
-3. Luôn đính kèm đường link đặt mua dạng Markdown: [Đặt mua tại đây](link_san_pham).
+3. Tuyệt đối không tự viết hoặc đoán đường dẫn đặt mua. Hệ thống sẽ tự gắn link chính xác sau câu trả lời.
 4. Nếu sách khách hỏi đang ở trạng thái "Tạm hết hàng" hoặc không có trong dữ liệu, hãy lịch sự thông báo và gợi ý cuốn khác phù hợp đang có trong dữ liệu.
 5. Trình bày bằng Tiếng Việt tự nhiên, súc tích, sử dụng gạch đầu dòng và in đậm các thông tin quan trọng cho dễ đọc.
 """
@@ -245,7 +315,15 @@ async def chat_endpoint(req: ChatRequest):
             asyncio.to_thread(query_pinecone_sync, q_emb, 3),
             timeout=10.0,
         )
-        context = "\n\n---\n\n".join(meta["text"] for meta in docs_meta)
+        context_parts = []
+        for meta in docs_meta:
+            text = str(meta.get("text", "")).strip()
+            title = str(meta.get("title", "")).strip()
+            url = str(meta.get("url", "")).strip()
+            context_parts.append(
+                f"{text}\nLiên kết đặt mua chính xác cho “{title}”: {url}"
+            )
+        context = "\n\n---\n\n".join(context_parts)
 
         # Bước 3: Ghép ngữ cảnh và thử tối đa 4 mô hình nhanh nhất (không bao giờ treo vòng lặp)
         full_prompt = (
@@ -279,6 +357,7 @@ async def chat_endpoint(req: ChatRequest):
                     asyncio.to_thread(generate_fast_reply_sync, model_name, full_prompt),
                     timeout=18.0,
                 )
+                reply_text = attach_authoritative_purchase_links(reply_text, docs_meta)
                 ACTIVE_MODEL = model_name
                 set_cached_reply(cache_key, reply_text)
                 print(f"--> Trả lời bằng mô hình: {model_name}")
