@@ -846,8 +846,7 @@ function filterAndSortBooks() {
 function updatePageView() {
   const isCategoryPage = window.location.hash === "#category-page";
   const isNewsPage = window.location.hash === "#news-page";
-  const isBookLink = window.location.hash.startsWith("#book=");
-  const isHomePage = !isCategoryPage && !isNewsPage && !isBookLink;
+  const isHomePage = !isCategoryPage && !isNewsPage;
   homePage.hidden = !isHomePage;
   categoryPage.hidden = !isCategoryPage;
   newsPage.hidden = !isNewsPage;
@@ -914,6 +913,9 @@ function openBookDetails(group, trigger = null, selectedBookId = "") {
 
 function closeBookDetails() {
   bookDetailsBackdrop.hidden = true;
+  if (window.location.hash.startsWith("#book=")) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  }
   if (lastBookCardTrigger?.classList.contains("featured-cta")) {
     featuredCarousel.focus({ preventScroll: true });
   } else {
@@ -3067,6 +3069,7 @@ function escapeHtml(text) {
 function formatMarkdown(text) {
   return escapeHtml(text)
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\(https?:\/\/bookstore-rag-web\.vercel\.app\/#book=([a-zA-Z0-9_-]+)\)/gi, '<a href="#book=$2">$1</a>')
     .replace(/\[([^\]]+)\]\(#book=([a-zA-Z0-9_-]+)\)/g, '<a href="#book=$2">$1</a>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\n/g, "<br>");
