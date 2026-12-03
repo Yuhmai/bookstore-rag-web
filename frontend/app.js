@@ -675,6 +675,7 @@ async function loadCatalogFromSupabase() {
   if (error) throw error;
   renderCatalogRows(data);
   catalogStatus.textContent = "";
+  openLinkedBookFromHash();
   try {
     await loadHomepageBanners();
   } catch (bannerError) {
@@ -845,7 +846,8 @@ function filterAndSortBooks() {
 function updatePageView() {
   const isCategoryPage = window.location.hash === "#category-page";
   const isNewsPage = window.location.hash === "#news-page";
-  const isHomePage = !isCategoryPage && !isNewsPage;
+  const isBookLink = window.location.hash.startsWith("#book=");
+  const isHomePage = !isCategoryPage && !isNewsPage && !isBookLink;
   homePage.hidden = !isHomePage;
   categoryPage.hidden = !isCategoryPage;
   newsPage.hidden = !isNewsPage;
@@ -924,6 +926,19 @@ function closeBookDetails() {
   startFeaturedCarousel();
 }
 
+function openLinkedBookFromHash() {
+  if (!window.location.hash.startsWith("#book=")) return;
+  const bookId = decodeURIComponent(window.location.hash.slice("#book=".length));
+  const selectedBook = booksById.get(bookId);
+  if (!selectedBook) return;
+  const group = catalogGroups.find((item) =>
+    item.books.some((book) => book.id === selectedBook.id)
+  );
+  if (group) {
+    openBookDetails(group, null, selectedBook.id);
+  }
+}
+
 function addBookToCart(book) {
   if (!book || !book.inStock) return false;
   if ((cart.get(book.id) || 0) >= 99) {
@@ -986,7 +1001,10 @@ categoryListToggle.addEventListener("click", () => {
   categorySidebarList.hidden = !isExpanded;
   categoryListToggle.setAttribute("aria-expanded", String(isExpanded));
 });
-window.addEventListener("hashchange", updatePageView);
+window.addEventListener("hashchange", () => {
+  updatePageView();
+  openLinkedBookFromHash();
+});
 updatePageView();
 featuredPreviousButton.addEventListener("click", () => {
   showFeaturedSlide(currentFeaturedSlide - 1);

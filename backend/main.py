@@ -21,6 +21,7 @@ client = genai.Client(
 )
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index("bookstore-index")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "https://nhasach-demo.vercel.app").rstrip("/")
 
 DEFAULT_MODELS = [
     "models/gemini-flash-lite-latest",
@@ -125,6 +126,10 @@ def query_pinecone_sync(vector: list[float], top_k: int = 3) -> list[dict]:
     for match in matches:
         meta = getattr(match, "metadata", None) or match.get("metadata", {})
         if meta and "text" in meta:
+            meta = dict(meta)
+            match_id = getattr(match, "id", None) or match.get("id", "")
+            if match_id:
+                meta["id"] = str(match_id)
             results.append(meta)
     return results
 
@@ -171,7 +176,8 @@ def build_fallback_reply_from_docs(docs_meta: list[dict]) -> str:
     ]
     for meta in docs_meta[:2]:
         title = meta.get("title", "Đầu sách gợi ý")
-        url = meta.get("url", "")
+        product_id = str(meta.get("id", "")).strip()
+        url = f"{FRONTEND_URL}/#book={product_id}" if product_id else ""
         text = meta.get("text", "").strip()
         lines.append(f"**{title}**")
         for line in text.splitlines():
@@ -235,8 +241,9 @@ def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) 
 
     for meta in product_docs:
         title = str(meta.get("title", "")).strip()
-        url = str(meta.get("url", "")).strip()
-        if not url or not re.match(r"https?://", url, flags=re.IGNORECASE):
+        product_id = str(meta.get("id", "")).strip()
+        url = f"{FRONTEND_URL}/#book={product_id}" if product_id else ""
+        if not url:
             continue
         if url in seen_urls:
             continue
