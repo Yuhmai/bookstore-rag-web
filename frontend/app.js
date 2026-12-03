@@ -1,4 +1,4 @@
-// Khi chạy trên máy cá nhân giữ nguyên địa chỉ localhost dưới đây.
+﻿// Khi chạy trên máy cá nhân giữ nguyên địa chỉ localhost dưới đây.
 // Sau này deploy Backend lên Render xong, chỉ cần thay bằng URL Render (VD: https://ten-app.onrender.com/api/chat)
 const API_URL = "https://bookstore-rag-web.onrender.com/api/chat";
 
@@ -3036,11 +3036,20 @@ placeOrderBtn.addEventListener("click", async () => {
 renderCart();
 initializeSupabase();
 
-// Chuyển đổi định dạng Markdown cơ bản của Gemini sang HTML đẹp mắt
+// Chuyển đổi định dạng Markdown cơ bản của Gemini sang HTML an toàn (chống XSS)
+function escapeHtml(text) {
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function formatMarkdown(text) {
-  return text
+  return escapeHtml(text)
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\n/g, "<br>");
 }
 
@@ -3053,75 +3062,69 @@ function appendMessage(sender, htmlContent) {
   return msgDiv;
 }
 
+const quickPromptButtons = Array.from(document.querySelectorAll(".quick-prompts button"));
+let isChatSending = false;
+
+function setChatSendingState(sending) {
+  isChatSending = sending;
+  sendBtn.disabled = sending;
+  userInput.disabled = sending;
+  quickPromptButtons.forEach((btn) => {
+    btn.disabled = sending;
+  });
+}
+
 async function sendMessage(customText = null) {
+  if (isChatSending) return;
   const text = (customText || userInput.value).trim();
   if (!text) return;
 
-  appendMessage("user", text);
+  appendMessage("user", escapeHtml(text));
   if (!customText) userInput.value = "";
 
+  setChatSendingState(true);
   const loadingMsg = appendMessage("bot", "<em>Thủ thư AI đang tra cứu kho sách...</em>");
-  sendBtn.disabled = true;
-  userInput.disabled = true;
+
+  const controller = new AbortController();
+  const slowNoticeTimer = window.setTimeout(() => {
+    loadingMsg.innerHTML = "<em>Máy chủ Cloud đang khởi động lại, vui lòng chờ thêm vài giây...</em>";
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }, 8000);
+  const timeoutTimer = window.setTimeout(() => controller.abort(), 65000);
 
   try {
-    const streamResponse = await fetch(`${API_URL.replace(/\/api\/chat\/?$/, "/api/chat/stream")}`, {
+    const response = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text })
+      body: JSON.stringify({ message: text }),
+      signal: controller.signal
     });
 
-    if (!streamResponse.ok || !streamResponse.body) {
-      throw new Error(`Backend trả về lỗi HTTP ${streamResponse.status}.`);
+    if (!response.ok) {
+      let detail = `Backend trả về lỗi HTTP ${response.status}.`;
+      try {
+        const errData = await response.json();
+        if (errData?.detail) detail = errData.detail;
+      } catch {}
+      throw new Error(detail);
     }
 
-    const reader = streamResponse.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let replyText = "";
-    let receivedChunk = false;
-
-    while (true) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const payload = line.slice(6);
-        if (payload === "[DONE]") continue;
-
-        try {
-          const data = JSON.parse(payload);
-          if (data.error) throw new Error(data.error);
-          if (typeof data.text === "string") {
-            replyText += data.text;
-            receivedChunk = true;
-            loadingMsg.innerHTML = formatMarkdown(replyText);
-            chatMessages.scrollTop = chatMessages.scrollHeight;
-          }
-        } catch (error) {
-          if (error instanceof SyntaxError) continue;
-          throw error;
-        }
-      }
-
-      if (done) break;
-    }
-
-    if (!receivedChunk) {
-      throw new Error("Không nhận được nội dung trả lời.");
-    }
+    const data = await response.json();
+    loadingMsg.innerHTML = formatMarkdown(data.reply || "Xin lỗi, mình chưa nhận được nội dung phản hồi.");
   } catch (error) {
     console.error("Không thể gửi câu hỏi tới Backend:", error);
-    loadingMsg.textContent = error instanceof TypeError
-      ? "⚠️ Không thể kết nối tới Backend. Vui lòng kiểm tra dịch vụ máy chủ và kết nối mạng."
-      : `⚠️ Backend chưa xử lý được yêu cầu: ${error.message}`;
+    if (error.name === "AbortError") {
+      loadingMsg.textContent = "⚠️ Hết thời gian chờ phản hồi từ máy chủ Cloud. Bạn vui lòng bấm gửi lại nhé!";
+    } else {
+      loadingMsg.textContent = error instanceof TypeError
+        ? "⚠️ Không thể kết nối tới Backend. Vui lòng kiểm tra dịch vụ máy chủ và kết nối mạng."
+        : `⚠️ Backend chưa xử lý được yêu cầu: ${error.message}`;
+    }
   } finally {
-    sendBtn.disabled = false;
-    userInput.disabled = false;
+    window.clearTimeout(slowNoticeTimer);
+    window.clearTimeout(timeoutTimer);
+    setChatSendingState(false);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
     userInput.focus();
   }
 }
@@ -3131,6 +3134,9 @@ function sendQuickPrompt(promptText) {
 }
 
 sendBtn.addEventListener("click", () => sendMessage());
-userInput.addEventListener("keypress", (e) => {
-  if (e.key === "Enter") sendMessage();
+userInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    sendMessage();
+  }
 });

@@ -1,15 +1,10 @@
+﻿import asyncio
 import os
 import traceback
-import json
-import asyncio
-import threading
-import time
 from collections import OrderedDict
-from typing import AsyncIterator
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
@@ -17,14 +12,56 @@ from pinecone import Pinecone
 
 load_dotenv()
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+# Đặt timeout cứng 18 giây cho mọi cuộc gọi HTTP tới Google Gemini (đơn vị: milliseconds)
+client = genai.Client(
+    api_key=os.getenv("GEMINI_API_KEY"),
+    http_options=types.HttpOptions(timeout=18_000),
+)
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index("bookstore-index")
 
-def get_candidate_models() -> list[str]:
-    """Tự động lấy danh sách các mô hình Gemini hỗ trợ sinh văn bản trên gói Free."""
+DEFAULT_MODELS = [
+    "models/gemini-flash-lite-latest",
+    "models/gemini-flash-latest",
+    "models/gemini-2.5-flash-lite",
+    "models/gemini-2.5-flash",
+]
+CANDIDATE_MODELS: list[str] = list(DEFAULT_MODELS)
+MODELS_DISCOVERED = False
+ACTIVE_MODEL: str | None = None
+
+MAX_CACHE_SIZE = 200
+RESPONSE_CACHE: OrderedDict[str, str] = OrderedDict()
+
+RETRYABLE_ERROR_MARKERS = (
+    "404",
+    "NOT_FOUND",
+    "429",
+    "RESOURCE_EXHAUSTED",
+    "503",
+    "UNAVAILABLE",
+    "500",
+    "INTERNAL",
+    "DEADLINE_EXCEEDED",
+    "TIMEOUT",
+    "TIMED OUT",
+)
+
+
+def discover_candidate_models() -> list[str]:
+    """Lấy danh sách mô hình Gemini Free Tier ưu tiên tốc độ (chạy lười, không chặn khởi động)."""
     candidates = []
-    excluded = ("image", "tts", "audio", "live", "embedding", "computer", "robotics", "omni", "deep-research")
+    excluded = (
+        "image",
+        "tts",
+        "audio",
+        "live",
+        "embedding",
+        "computer",
+        "robotics",
+        "omni",
+        "deep-research",
+    )
     try:
         for m in client.models.list():
             actions = getattr(m, "supported_actions", None) or []
@@ -34,221 +71,243 @@ def get_candidate_models() -> list[str]:
                 if not any(kw in lower_name for kw in excluded):
                     candidates.append(name)
     except Exception as e:
-        print(f"[warning] Cannot load Gemini model list: {e}")
+        print(f"Cảnh báo khi lấy danh sách model: {e}")
 
-    flash_models = sorted(
-        [n for n in candidates if "flash" in n.lower() and "lite" not in n.lower()],
-        reverse=True
-    )
     flash_lite = sorted(
         [n for n in candidates if "flash-lite" in n.lower()],
-        reverse=True
+        reverse=True,
     )
-    others = [n for n in candidates if n not in flash_models and n not in flash_lite]
-    ordered = ["models/gemini-flash-latest"] + flash_models + flash_lite + others
+    flash_models = sorted(
+        [n for n in candidates if "flash" in n.lower() and "lite" not in n.lower()],
+        reverse=True,
+    )
+    others = [n for n in candidates if n not in flash_lite and n not in flash_models]
+    ordered = (
+        ["models/gemini-flash-lite-latest"]
+        + flash_lite
+        + ["models/gemini-flash-latest"]
+        + flash_models
+        + others
+        + DEFAULT_MODELS
+    )
     return list(dict.fromkeys(ordered))
 
-CANDIDATE_MODELS = get_candidate_models()
-print(f"[startup] Preferred models: {CANDIDATE_MODELS[:5]}")
 
-# Giới hạn bộ nhớ cache nhỏ để xử lý nhanh các câu hỏi lặp lại mà không giữ dữ liệu lâu.
-RESPONSE_CACHE_MAX = 100
-EMBEDDING_CACHE_MAX = 200
-RESPONSE_CACHE_TTL_SECONDS = 300
-response_cache: OrderedDict[str, tuple[str, float]] = OrderedDict()
-embedding_cache: OrderedDict[str, list[float]] = OrderedDict()
-cache_lock = threading.Lock()
+def get_cached_reply(cache_key: str) -> str | None:
+    if cache_key in RESPONSE_CACHE:
+        RESPONSE_CACHE.move_to_end(cache_key)
+        return RESPONSE_CACHE[cache_key]
+    return None
 
-def cache_key(message: str) -> str:
-    return " ".join(message.strip().lower().split())
 
-def get_cached_response(message: str) -> str | None:
-    key = cache_key(message)
-    with cache_lock:
-        cached = response_cache.get(key)
-        if cached is not None:
-            value, created_at = cached
-            if time.monotonic() - created_at > RESPONSE_CACHE_TTL_SECONDS:
-                response_cache.pop(key, None)
-                return None
-            response_cache.move_to_end(key)
-            return value
-        return None
+def set_cached_reply(cache_key: str, reply: str) -> None:
+    RESPONSE_CACHE[cache_key] = reply
+    RESPONSE_CACHE.move_to_end(cache_key)
+    while len(RESPONSE_CACHE) > MAX_CACHE_SIZE:
+        RESPONSE_CACHE.popitem(last=False)
 
-def put_cached_response(message: str, reply: str) -> None:
-    key = cache_key(message)
-    with cache_lock:
-        response_cache[key] = (reply, time.monotonic())
-        response_cache.move_to_end(key)
-        while len(response_cache) > RESPONSE_CACHE_MAX:
-            response_cache.popitem(last=False)
 
-def get_cached_embedding(message: str) -> list[float] | None:
-    key = cache_key(message)
-    with cache_lock:
-        value = embedding_cache.get(key)
-        if value is not None:
-            embedding_cache.move_to_end(key)
-        return value
+def embed_query_sync(query_text: str) -> list[float]:
+    emb_res = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=query_text,
+        config=types.EmbedContentConfig(output_dimensionality=768),
+    )
+    return emb_res.embeddings[0].values
 
-def put_cached_embedding(message: str, embedding: list[float]) -> None:
-    key = cache_key(message)
-    with cache_lock:
-        embedding_cache[key] = embedding
-        embedding_cache.move_to_end(key)
-        while len(embedding_cache) > EMBEDDING_CACHE_MAX:
-            embedding_cache.popitem(last=False)
+
+def query_pinecone_sync(vector: list[float], top_k: int = 3) -> list[dict]:
+    search_res = index.query(vector=vector, top_k=top_k, include_metadata=True)
+    matches = getattr(search_res, "matches", None) or search_res.get("matches", [])
+    results = []
+    for match in matches:
+        meta = getattr(match, "metadata", None) or match.get("metadata", {})
+        if meta and "text" in meta:
+            results.append(meta)
+    return results
+
+
+def generate_fast_reply_sync(model_name: str, prompt: str) -> str:
+    """Gọi Gemini ở chế độ nhanh (tắt thinking_budget để giảm độ trễ xuống ~1.5-2.5s)."""
+    try:
+        res = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                temperature=0.3,
+            ),
+        )
+        if not res.text:
+            raise RuntimeError(f"Mô hình {model_name} không trả về nội dung.")
+        return res.text
+    except Exception as e:
+        err_upper = str(e).upper()
+        if "400" in err_upper or "INVALID_ARGUMENT" in err_upper:
+            res = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.3),
+            )
+            if not res.text:
+                raise RuntimeError(f"Mô hình {model_name} không trả về nội dung.")
+            return res.text
+        raise
+
+
+def build_fallback_reply_from_docs(docs_meta: list[dict]) -> str:
+    """Phản hồi dự phòng từ kết quả Pinecone nếu Gemini Free Tier tạm quá tải."""
+    if not docs_meta:
+        return (
+            "Hiện tại hệ thống AI đang tạm bận và mình chưa tìm thấy đầu sách phù hợp "
+            "trong kho. Bạn vui lòng thử lại sau ít giây hoặc xem trực tiếp mục **Danh mục** nhé!"
+        )
+
+    lines = [
+        "Hiện tại mô hình AI đang tạm quá tải, **Thủ thư AI** gửi nhanh thông tin "
+        "đầu sách khớp nhất từ kho dữ liệu của cửa hàng:\n"
+    ]
+    for meta in docs_meta[:2]:
+        title = meta.get("title", "Đầu sách gợi ý")
+        url = meta.get("url", "")
+        text = meta.get("text", "").strip()
+        lines.append(f"**{title}**")
+        for line in text.splitlines():
+            clean_line = line.strip()
+            if clean_line and not clean_line.lower().startswith("link đặt mua:"):
+                lines.append(f"- {clean_line}")
+        if url:
+            lines.append(f"- [Đặt mua tại đây]({url})")
+        lines.append("")
+    return "\n".join(lines).strip()
+
 
 app = FastAPI(title="Bookstore AI Chatbot API")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
 class ChatRequest(BaseModel):
     message: str
+
 
 SYSTEM_PROMPT = """
 Bạn là "Thủ thư AI" - trợ lý tư vấn bán hàng chuyên nghiệp, thân thiện của Nhà sách.
 Quy tắc trả lời bắt buộc:
 1. Chỉ sử dụng thông tin sách được cung cấp trong phần DỮ LIỆU KHO SÁCH bên dưới để tư vấn. Tuyệt đối không tự bịa ra sách hoặc giá bán không có trong dữ liệu.
-2. Khi giới thiệu sách, hãy nêu rõ: Tên sách, Tác giả, Nhà xuất bản, Giá bán, Phiên bản & Quà tặng kèm, Trạng thái kho và tóm tắt ngắn gọn sức hấp dẫn của truyện.
+2. Tập trung giới thiệu cuốn sách khớp nhất với nhu cầu khách hỏi, nêu rõ: **Tên sách**, **Tác giả**, **Nhà xuất bản**, **Giá bán**, **Phiên bản & Quà tặng kèm**, **Trạng thái kho** và tóm tắt ngắn gọn sức hấp dẫn của truyện.
 3. Luôn đính kèm đường link đặt mua dạng Markdown: [Đặt mua tại đây](link_san_pham).
-4. Nếu sách khách hỏi đang ở trạng thái "Tạm hết hàng" hoặc không có trong dữ liệu, hãy lịch sự thông báo và gợi ý cuốn khác phù hợp.
-5. Trình bày bằng Tiếng Việt tự nhiên, sử dụng gạch đầu dòng và in đậm các thông tin quan trọng cho dễ đọc.
+4. Nếu sách khách hỏi đang ở trạng thái "Tạm hết hàng" hoặc không có trong dữ liệu, hãy lịch sự thông báo và gợi ý cuốn khác phù hợp đang có trong dữ liệu.
+5. Trình bày bằng Tiếng Việt tự nhiên, súc tích, sử dụng gạch đầu dòng và in đậm các thông tin quan trọng cho dễ đọc.
 """
+
 
 @app.get("/")
 def health_check():
-    return {"status": "OK", "message": "Backend Chatbot Bán Sách đã sẵn sàng hoạt động!"}
+    return {
+        "status": "OK",
+        "message": "Backend Chatbot Bán Sách đã sẵn sàng hoạt động!",
+        "active_model": ACTIVE_MODEL,
+        "cache_entries": len(RESPONSE_CACHE),
+    }
 
-def build_context(message: str) -> str:
-    q_emb = get_cached_embedding(message)
-    if q_emb is None:
-        emb_res = client.models.embed_content(
-            model="gemini-embedding-001",
-            contents=message,
-            config=types.EmbedContentConfig(output_dimensionality=768)
-        )
-        q_emb = emb_res.embeddings[0].values
-        put_cached_embedding(message, q_emb)
-
-    search_res = index.query(vector=q_emb, top_k=3, include_metadata=True)
-    matches = getattr(search_res, "matches", None) or search_res.get("matches", [])
-    retrieved_docs = []
-    for match in matches:
-        meta = getattr(match, "metadata", None) or match.get("metadata", {})
-        if "text" in meta:
-            retrieved_docs.append(meta["text"])
-    return "\n\n---\n\n".join(retrieved_docs)
-
-def build_prompt(message: str, context: str) -> str:
-    return (
-        f"{SYSTEM_PROMPT}\n\n"
-        f"=== DỮ LIỆU KHO SÁCH ===\n{context}\n\n"
-        f"=== CÂU HỎI KHÁCH HÀNG ===\n{message}"
-    )
 
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest):
-    if not req.message.strip():
+    global ACTIVE_MODEL, CANDIDATE_MODELS, MODELS_DISCOVERED
+
+    clean_msg = req.message.strip()
+    if not clean_msg:
         raise HTTPException(status_code=400, detail="Nội dung tin nhắn không được để trống.")
+    if len(clean_msg) > 1000:
+        raise HTTPException(status_code=400, detail="Câu hỏi quá dài (tối đa 1000 ký tự).")
+
+    cache_key = " ".join(clean_msg.lower().split())
+    cached = get_cached_reply(cache_key)
+    if cached:
+        return {"reply": cached}
 
     try:
-        cached_reply = get_cached_response(req.message)
-        if cached_reply is not None:
-            return {"reply": cached_reply}
+        # Bước 1: Mã hóa câu hỏi thành véc-tơ 768 chiều trong threadpool với timeout cứng 12s
+        q_emb = await asyncio.wait_for(
+            asyncio.to_thread(embed_query_sync, clean_msg),
+            timeout=12.0,
+        )
 
-        context = build_context(req.message)
-        full_prompt = build_prompt(req.message, context)
+        # Bước 2: Truy vấn Top 3 đầu sách liên quan nhất trên Pinecone (timeout cứng 10s)
+        docs_meta = await asyncio.wait_for(
+            asyncio.to_thread(query_pinecone_sync, q_emb, 3),
+            timeout=10.0,
+        )
+        context = "\n\n---\n\n".join(meta["text"] for meta in docs_meta)
+
+        # Bước 3: Ghép ngữ cảnh và thử tối đa 4 mô hình nhanh nhất (không bao giờ treo vòng lặp)
+        full_prompt = (
+            f"{SYSTEM_PROMPT}\n\n"
+            f"=== DỮ LIỆU KHO SÁCH ===\n{context}\n\n"
+            f"=== CÂU HỎI KHÁCH HÀNG ===\n{clean_msg}"
+        )
+
+        if not MODELS_DISCOVERED:
+            try:
+                discovered = await asyncio.wait_for(
+                    asyncio.to_thread(discover_candidate_models),
+                    timeout=6.0,
+                )
+                if discovered:
+                    CANDIDATE_MODELS = discovered
+                MODELS_DISCOVERED = True
+            except Exception as disc_err:
+                print(f"Bỏ qua dò model tự động do chậm/lỗi: {disc_err}")
+
+        models_to_try = (
+            [ACTIVE_MODEL] + [m for m in CANDIDATE_MODELS if m != ACTIVE_MODEL]
+            if ACTIVE_MODEL
+            else list(CANDIDATE_MODELS)
+        )[:4]
 
         last_error = None
-        for model_name in CANDIDATE_MODELS:
+        for model_name in models_to_try:
             try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=full_prompt,
-                    config=types.GenerateContentConfig(max_output_tokens=700)
+                reply_text = await asyncio.wait_for(
+                    asyncio.to_thread(generate_fast_reply_sync, model_name, full_prompt),
+                    timeout=18.0,
                 )
-                reply_text = response.text
-                if not reply_text:
-                    raise RuntimeError(f"Mô hình {model_name} không trả về nội dung.")
-                print(f"[chat] Responded with model: {model_name}")
-                put_cached_response(req.message, reply_text)
+                ACTIVE_MODEL = model_name
+                set_cached_reply(cache_key, reply_text)
+                print(f"--> Trả lời bằng mô hình: {model_name}")
                 return {"reply": reply_text}
+            except asyncio.TimeoutError as timeout_err:
+                last_error = timeout_err
+                print(f"--> Hết thời gian chờ (18s) với mô hình {model_name}, chuyển dự phòng...")
+                if ACTIVE_MODEL == model_name:
+                    ACTIVE_MODEL = None
+                continue
             except Exception as model_err:
                 last_error = model_err
-                err_str = str(model_err)
-                if any(code in err_str for code in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                err_upper = str(model_err).upper()
+                print(f"--> Lỗi với mô hình {model_name}: {model_err}")
+                if ACTIVE_MODEL == model_name:
+                    ACTIVE_MODEL = None
+                if any(marker in err_upper for marker in RETRYABLE_ERROR_MARKERS):
                     continue
-                raise model_err
+                break
 
-        if last_error:
-            raise last_error
-        raise RuntimeError("Không tìm thấy mô hình Gemini khả dụng.")
+        # Nếu tất cả model Gemini tạm bận/hết quota, trả kết quả trực tiếp từ kho Pinecone thay vì lỗi 500
+        print(f"--> Dùng phản hồi dự phòng từ Pinecone do lỗi Gemini: {last_error}")
+        return {"reply": build_fallback_reply_from_docs(docs_meta)}
 
-
+    except asyncio.TimeoutError:
+        raise HTTPException(
+            status_code=504,
+            detail="Hệ thống tra cứu kho sách đang phản hồi chậm. Bạn vui lòng thử gửi lại sau vài giây.",
+        )
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Lỗi xử lý hệ thống: {str(e)}")
-
-@app.post("/api/chat/stream")
-async def chat_stream_endpoint(req: ChatRequest):
-    if not req.message.strip():
-        raise HTTPException(status_code=400, detail="Nội dung tin nhắn không được để trống.")
-
-    async def event_stream() -> AsyncIterator[str]:
-        cached_reply = get_cached_response(req.message)
-        if cached_reply is not None:
-            yield f"data: {json.dumps({'text': cached_reply}, ensure_ascii=False)}\n\n"
-            yield "data: [DONE]\n\n"
-            return
-
-        try:
-            context = await asyncio.to_thread(build_context, req.message)
-            full_prompt = build_prompt(req.message, context)
-            last_error = None
-
-            for model_name in CANDIDATE_MODELS:
-                try:
-                    chunks = []
-                    response_stream = client.models.generate_content(
-                        model=model_name,
-                        contents=full_prompt,
-                        config=types.GenerateContentConfig(max_output_tokens=700),
-                        stream=True
-                    )
-                    for chunk in response_stream:
-                        chunk_text = getattr(chunk, "text", None)
-                        if chunk_text:
-                            chunks.append(chunk_text)
-                            yield f"data: {json.dumps({'text': chunk_text}, ensure_ascii=False)}\n\n"
-                    reply_text = "".join(chunks)
-                    if not reply_text:
-                        raise RuntimeError(f"Mô hình {model_name} không trả về nội dung.")
-                    put_cached_response(req.message, reply_text)
-                    yield "data: [DONE]\n\n"
-                    return
-                except Exception as model_err:
-                    last_error = model_err
-                    err_str = str(model_err)
-                    if any(code in err_str for code in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
-                        continue
-                    raise model_err
-
-            if last_error:
-                raise last_error
-            raise RuntimeError("Không tìm thấy mô hình Gemini khả dụng.")
-        except Exception as e:
-            traceback.print_exc()
-            yield f"data: {json.dumps({'error': str(e)}, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-    )
