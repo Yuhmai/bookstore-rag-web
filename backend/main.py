@@ -177,15 +177,14 @@ def build_fallback_reply_from_docs(docs_meta: list[dict]) -> str:
     for meta in docs_meta[:2]:
         title = meta.get("title", "Đầu sách gợi ý")
         product_id = str(meta.get("id", "")).strip()
-        url = f"{FRONTEND_URL}/#book={product_id}" if product_id else ""
         text = meta.get("text", "").strip()
         lines.append(f"**{title}**")
         for line in text.splitlines():
             clean_line = line.strip()
             if clean_line and not clean_line.lower().startswith("link đặt mua:"):
                 lines.append(f"- {clean_line}")
-        if url:
-            lines.append(f"- [Đặt mua tại đây]({url})")
+        if product_id:
+            lines.append(f"- [Đặt mua tại đây](#book={product_id})")
         lines.append("")
     return "\n".join(lines).strip()
 
@@ -223,6 +222,7 @@ def get_reply_product_docs(reply_text: str, docs_meta: list[dict]) -> list[dict]
 
 def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) -> str:
     """Loại bỏ link mua do mô hình tự tạo và thay bằng URL từ metadata Pinecone."""
+    reply_text = re.sub(r"https?://[^\s<>)]+", "", reply_text, flags=re.IGNORECASE)
     reply_text = re.sub(
         r"\[Đặt mua tại đây\]\(https?://[^)\s]+\)",
         "",
@@ -242,14 +242,13 @@ def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) 
     for meta in product_docs:
         title = str(meta.get("title", "")).strip()
         product_id = str(meta.get("id", "")).strip()
-        url = f"{FRONTEND_URL}/#book={product_id}" if product_id else ""
-        if not url:
+        if not product_id:
             continue
-        if url in seen_urls:
+        if product_id in seen_urls:
             continue
-        seen_urls.add(url)
+        seen_urls.add(product_id)
         label = f"Đặt mua {title}" if title else "Đặt mua tại đây"
-        purchase_lines.append(f"- [{label}]({url})")
+        purchase_lines.append(f"- [{label}](#book={product_id})")
 
     if not purchase_lines:
         return reply_text.strip()
@@ -305,7 +304,7 @@ async def chat_endpoint(req: ChatRequest):
     if len(clean_msg) > 1000:
         raise HTTPException(status_code=400, detail="Câu hỏi quá dài (tối đa 1000 ký tự).")
 
-    cache_key = " ".join(clean_msg.lower().split())
+    cache_key = "v2-internal-links:" + " ".join(clean_msg.lower().split())
     cached = get_cached_reply(cache_key)
     if cached:
         return {"reply": cached}

@@ -3067,6 +3067,7 @@ function escapeHtml(text) {
 function formatMarkdown(text) {
   return escapeHtml(text)
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\(#book=([a-zA-Z0-9_-]+)\)/g, '<a href="#book=$2">$1</a>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\n/g, "<br>");
 }
