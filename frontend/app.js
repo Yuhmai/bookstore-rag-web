@@ -953,6 +953,7 @@ function addBookToCart(book) {
   renderCart();
   bookDetailsMessage.classList.remove("error");
   bookDetailsMessage.textContent = `Đã thêm ${book.title} vào giỏ hàng.`;
+  showAdminToast(`Đã thêm ${book.title} vào giỏ hàng.`);
   return true;
 }
 
@@ -2867,6 +2868,8 @@ bookGrid.addEventListener("click", (event) => {
   cart.set(id, (cart.get(id) || 0) + 1);
   saveCart();
   renderCart();
+  const title = booksById.get(id)?.title || button.closest(".book-card").querySelector("h3").textContent;
+  showAdminToast(`Đã thêm ${title} vào giỏ hàng.`);
   const originalLabel = button.textContent;
   button.textContent = "Đã thêm ✓";
   window.setTimeout(() => {
