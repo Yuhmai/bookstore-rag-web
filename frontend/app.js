@@ -3061,25 +3061,68 @@ async function sendMessage(customText = null) {
   if (!customText) userInput.value = "";
 
   const loadingMsg = appendMessage("bot", "<em>Thủ thư AI đang tra cứu kho sách...</em>");
+  sendBtn.disabled = true;
+  userInput.disabled = true;
 
   try {
-    const response = await fetch(API_URL, {
+    const streamResponse = await fetch(`${API_URL.replace(/\/api\/chat\/?$/, "/api/chat/stream")}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: text })
     });
 
-    if (!response.ok) {
-      throw new Error(`Backend trả về lỗi HTTP ${response.status}.`);
+    if (!streamResponse.ok || !streamResponse.body) {
+      throw new Error(`Backend trả về lỗi HTTP ${streamResponse.status}.`);
     }
 
-    const data = await response.json();
-    loadingMsg.innerHTML = formatMarkdown(data.reply);
+    const reader = streamResponse.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let replyText = "";
+    let receivedChunk = false;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const payload = line.slice(6);
+        if (payload === "[DONE]") continue;
+
+        try {
+          const data = JSON.parse(payload);
+          if (data.error) throw new Error(data.error);
+          if (typeof data.text === "string") {
+            replyText += data.text;
+            receivedChunk = true;
+            loadingMsg.innerHTML = formatMarkdown(replyText);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+          }
+        } catch (error) {
+          if (error instanceof SyntaxError) continue;
+          throw error;
+        }
+      }
+
+      if (done) break;
+    }
+
+    if (!receivedChunk) {
+      throw new Error("Không nhận được nội dung trả lời.");
+    }
   } catch (error) {
     console.error("Không thể gửi câu hỏi tới Backend:", error);
     loadingMsg.textContent = error instanceof TypeError
       ? "⚠️ Không thể kết nối tới Backend. Vui lòng kiểm tra dịch vụ máy chủ và kết nối mạng."
       : `⚠️ Backend chưa xử lý được yêu cầu: ${error.message}`;
+  } finally {
+    sendBtn.disabled = false;
+    userInput.disabled = false;
+    userInput.focus();
   }
 }
 
