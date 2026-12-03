@@ -3036,11 +3036,20 @@ placeOrderBtn.addEventListener("click", async () => {
 renderCart();
 initializeSupabase();
 
-// Chuyển đổi định dạng Markdown cơ bản của Gemini sang HTML đẹp mắt
+// Chuyển đổi định dạng Markdown cơ bản của Gemini sang HTML an toàn (chống XSS)
+function escapeHtml(text) {
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function formatMarkdown(text) {
-  return text
+  return escapeHtml(text)
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\n/g, "<br>");
 }
 
@@ -3053,33 +3062,70 @@ function appendMessage(sender, htmlContent) {
   return msgDiv;
 }
 
+const quickPromptButtons = Array.from(document.querySelectorAll(".quick-prompts button"));
+let isChatSending = false;
+
+function setChatSendingState(sending) {
+  isChatSending = sending;
+  sendBtn.disabled = sending;
+  userInput.disabled = sending;
+  quickPromptButtons.forEach((btn) => {
+    btn.disabled = sending;
+  });
+}
+
 async function sendMessage(customText = null) {
+  if (isChatSending) return;
   const text = (customText || userInput.value).trim();
   if (!text) return;
 
-  appendMessage("user", text);
+  appendMessage("user", escapeHtml(text));
   if (!customText) userInput.value = "";
 
+  setChatSendingState(true);
   const loadingMsg = appendMessage("bot", "<em>Thủ thư AI đang tra cứu kho sách...</em>");
+
+  const controller = new AbortController();
+  const slowNoticeTimer = window.setTimeout(() => {
+    loadingMsg.innerHTML = "<em>Máy chủ Cloud đang khởi động lại, vui lòng chờ thêm vài giây...</em>";
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }, 8000);
+  const timeoutTimer = window.setTimeout(() => controller.abort(), 65000);
 
   try {
     const response = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text })
+      body: JSON.stringify({ message: text }),
+      signal: controller.signal
     });
 
     if (!response.ok) {
-      throw new Error(`Backend trả về lỗi HTTP ${response.status}.`);
+      let detail = `Backend trả về lỗi HTTP ${response.status}.`;
+      try {
+        const errData = await response.json();
+        if (errData?.detail) detail = errData.detail;
+      } catch {}
+      throw new Error(detail);
     }
 
     const data = await response.json();
-    loadingMsg.innerHTML = formatMarkdown(data.reply);
+    loadingMsg.innerHTML = formatMarkdown(data.reply || "Xin lỗi, mình chưa nhận được nội dung phản hồi.");
   } catch (error) {
     console.error("Không thể gửi câu hỏi tới Backend:", error);
-    loadingMsg.textContent = error instanceof TypeError
-      ? "⚠️ Không thể kết nối tới Backend. Vui lòng kiểm tra dịch vụ máy chủ và kết nối mạng."
-      : `⚠️ Backend chưa xử lý được yêu cầu: ${error.message}`;
+    if (error.name === "AbortError") {
+      loadingMsg.textContent = "⚠️ Hết thời gian chờ phản hồi từ máy chủ Cloud. Bạn vui lòng bấm gửi lại nhé!";
+    } else {
+      loadingMsg.textContent = error instanceof TypeError
+        ? "⚠️ Không thể kết nối tới Backend. Vui lòng kiểm tra dịch vụ máy chủ và kết nối mạng."
+        : `⚠️ Backend chưa xử lý được yêu cầu: ${error.message}`;
+    }
+  } finally {
+    window.clearTimeout(slowNoticeTimer);
+    window.clearTimeout(timeoutTimer);
+    setChatSendingState(false);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    userInput.focus();
   }
 }
 
@@ -3088,6 +3134,9 @@ function sendQuickPrompt(promptText) {
 }
 
 sendBtn.addEventListener("click", () => sendMessage());
-userInput.addEventListener("keypress", (e) => {
-  if (e.key === "Enter") sendMessage();
+userInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    sendMessage();
+  }
 });
