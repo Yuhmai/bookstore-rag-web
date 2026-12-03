@@ -21,7 +21,7 @@ client = genai.Client(
 )
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index("bookstore-index")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://nhasach-demo.vercel.app").rstrip("/")
+FRONTEND_URL = "https://bookstore-rag-web.vercel.app"
 
 DEFAULT_MODELS = [
     "models/gemini-flash-lite-latest",
@@ -184,7 +184,7 @@ def build_fallback_reply_from_docs(docs_meta: list[dict]) -> str:
             if clean_line and not clean_line.lower().startswith("link đặt mua:"):
                 lines.append(f"- {clean_line}")
         if product_id:
-            lines.append(f"- [Đặt mua tại đây](#book={product_id})")
+            lines.append(f"- [Đặt mua tại đây]({FRONTEND_URL}/#book={product_id})")
         lines.append("")
     return "\n".join(lines).strip()
 
@@ -248,7 +248,7 @@ def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) 
             continue
         seen_urls.add(product_id)
         label = f"Đặt mua {title}" if title else "Đặt mua tại đây"
-        purchase_lines.append(f"- [{label}](#book={product_id})")
+        purchase_lines.append(f"- [{label}]({FRONTEND_URL}/#book={product_id})")
 
     if not purchase_lines:
         return reply_text.strip()
