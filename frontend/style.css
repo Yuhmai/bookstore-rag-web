@@ -932,6 +932,22 @@ body {
   box-shadow: 0 16px 48px rgba(15, 23, 42, 0.25);
 }
 
+.book-details-dialog .account-header {
+  align-items: flex-start;
+}
+
+.book-details-dialog .account-header h2 {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.book-details-dialog .account-header .cart-close-btn {
+  display: grid;
+  flex: 0 0 36px;
+  place-items: center;
+  line-height: 1;
+}
+
 .book-details-content {
   display: grid;
   gap: 12px;

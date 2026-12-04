@@ -197,7 +197,7 @@ const bookDetailsAddBtn = document.getElementById("book-details-add-btn");
 function getSeriesTitle(title) {
   return title
     .replace(/\s*(?:[-–—:]\s*)?(?:\(\s*)?(?:trọn\s+bộ\s+)?boxset(?:\s+\d+\s+tập)?\s*\)?$/i, "")
-    .replace(/\s*(?:[-–—]\s*)?tập\s+\d+\s*$/i, "")
+    .replace(/\s*(?:[-–—]\s*)?tập\s+\d+\b.*$/i, "")
     .replace(/\s*[-–—:]\s*$/, "")
     .trim();
 }
@@ -218,6 +218,12 @@ function getVolumeLabel(book) {
   if (boxset) return boxset[1] ? `Boxset ${boxset[1]} tập` : "Boxset";
   if (book.edition.includes("boxset")) return "Boxset";
   return book.title;
+}
+
+function getVolumeOptionLabel(book) {
+  const seriesTitle = getSeriesTitle(book.title);
+  const titleSuffix = book.title.slice(seriesTitle.length).replace(/^\s*[-–—:]\s*/, "").trim();
+  return titleSuffix || getVolumeLabel(book);
 }
 
 function getEditionLabel(book) {
@@ -905,7 +911,7 @@ function openBookDetails(group, trigger = null, selectedBookId = "") {
     const option = document.createElement("option");
     const stockLabel = book.inStock ? "" : " — Hết hàng";
     option.value = book.id;
-    option.textContent = `${getVolumeLabel(book)} — ${getEditionLabel(book)}${stockLabel}`;
+    option.textContent = `${getVolumeOptionLabel(book)} — ${getEditionLabel(book)}${stockLabel}`;
     bookVariantSelect.appendChild(option);
   });
 
