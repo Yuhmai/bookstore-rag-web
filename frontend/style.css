@@ -1628,6 +1628,10 @@ body {
   position: fixed;
   bottom: 24px;
   right: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   background: #2563eb;
   color: white;
   border: none;
@@ -1780,16 +1784,28 @@ body {
 }
 
 @media (max-width: 700px) {
+  .container {
+    padding: 0 16px;
+  }
+
+  .navbar {
+    padding: 12px 0;
+  }
+
   .nav-content {
     align-items: flex-start;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
   .nav-links {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 14px;
+    gap: 6px 12px;
+  }
+
+  .nav-links > a {
+    padding: 4px 0;
   }
 
   .header-actions {
@@ -1830,14 +1846,14 @@ body {
   }
 
   .featured-slide {
-    min-height: 290px;
+    min-height: 300px;
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    padding: 30px 50px 56px;
+    padding: 24px 46px 52px;
   }
 
   .featured-copy h3 {
-    font-size: 1.55rem;
+    font-size: clamp(1.25rem, 5vw, 1.55rem);
   }
 
   .featured-artwork {
@@ -1883,6 +1899,76 @@ body {
 
   .featured-arrow-next {
     right: 8px;
+  }
+
+  .featured-arrow {
+    width: 42px;
+    height: 42px;
+  }
+
+  .book-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding-bottom: 64px;
+  }
+
+  .book-card {
+    padding: 16px;
+  }
+
+  .book-open-btn,
+  .add-to-cart,
+  .featured-cta,
+  .cart-toggle-btn,
+  .account-toggle-btn {
+    min-height: 44px;
+  }
+
+  .account-backdrop {
+    padding: 12px;
+  }
+
+  .book-details-content {
+    padding: 16px;
+  }
+
+  .cart-header {
+    padding: 16px;
+  }
+
+  .cart-panel {
+    width: min(440px, 100%);
+  }
+
+  .cart-items {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .cart-footer {
+    padding: 16px;
+  }
+
+  .chat-toggle-btn {
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 1.35rem;
+  }
+
+  .chat-toggle-label {
+    display: none;
+  }
+
+  .chat-widget {
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    width: calc(100% - 24px);
+    max-width: 420px;
+    height: min(520px, calc(100dvh - 100px - env(safe-area-inset-bottom)));
   }
 
   .admin-form {
