@@ -17,6 +17,8 @@ const homePage = document.getElementById("home-page");
 const categoryPage = document.getElementById("category-page");
 const newsPage = document.getElementById("news-page");
 const homeBookGrid = document.getElementById("home-book-grid");
+const homeSearchForm = document.getElementById("home-search-form");
+const homeSearchInput = document.getElementById("home-search-input");
 const viewedBooksSection = document.getElementById("viewed-books-section");
 const viewedBooksGrid = document.getElementById("viewed-books-grid");
 const bookGrid = document.querySelector("#category-page .book-grid");
@@ -319,6 +321,12 @@ function buildBookCard(group, volume = null) {
 
   const title = document.createElement("h3");
   title.textContent = volume ? volume.title : group.title;
+  const priceBook = volume || getDefaultGroupVolume(group);
+  const price = document.createElement("p");
+  price.className = "book-card-price";
+  price.textContent = priceBook
+    ? `${volume ? "" : "Từ "}${formatPrice(priceBook.price)}`
+    : "Giá đang cập nhật";
   const author = document.createElement("p");
   author.className = "author";
   author.textContent = `Tác giả: ${(volume && volume.author) || group.author || "Đang cập nhật"}`;
@@ -329,7 +337,7 @@ function buildBookCard(group, volume = null) {
   openButton.setAttribute("aria-label", `Xem chi tiết ${title.textContent}`);
   if (volume) publisher.textContent = getPublisherDisplayName(volume.publisher) || "Nhà xuất bản chưa cập nhật";
   if (cover) card.appendChild(cover);
-  card.append(title);
+  card.append(title, price);
   card.append(author, publisher, openButton);
   return card;
 }
@@ -1006,6 +1014,18 @@ document.addEventListener("keydown", (event) => {
 
 searchInput.addEventListener("input", filterAndSortBooks);
 authorSearchInput.addEventListener("input", filterAndSortBooks);
+homeSearchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  searchInput.value = homeSearchInput.value.trim();
+  authorSearchInput.value = "";
+  editionFilter.value = "all";
+  stockFilter.value = "all";
+  sortSelect.value = "featured";
+  selectedCategory = "all";
+  filterAndSortBooks();
+  if (window.location.hash === "#category-page") updatePageView();
+  else window.location.hash = "#category-page";
+});
 editionFilter.addEventListener("change", filterAndSortBooks);
 stockFilter.addEventListener("change", filterAndSortBooks);
 sortSelect.addEventListener("change", filterAndSortBooks);

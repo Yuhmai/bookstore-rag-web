@@ -28,6 +28,11 @@
   <main>
     <div id="home-page" class="home-page">
     <div class="container">
+      <form id="home-search-form" class="home-search-form" role="search" aria-label="Tìm sách và truyện">
+        <label for="home-search-input" class="sr-only">Tìm sách hoặc truyện</label>
+        <input id="home-search-input" type="search" placeholder="Tìm sách, truyện bạn yêu thích..." />
+        <button type="submit">Tìm kiếm</button>
+      </form>
       <section id="featured-carousel" class="featured-carousel" role="region" aria-roledescription="carousel" aria-label="Sách nổi bật" tabindex="-1">
         <p id="featured-carousel-status" class="featured-carousel-status" role="status" aria-live="polite" hidden></p>
         <div class="featured-viewport">
@@ -47,7 +52,7 @@
       </section>
       <section class="home-books" aria-label="Sách mới ra lò">
         <h2 class="section-title">Sách mới ra lò</h2>
-        <div id="home-book-grid" class="book-grid"></div>
+        <div id="home-book-grid" class="book-grid home-book-rail" tabindex="0" aria-label="Sách mới ra lò, cuộn ngang để xem thêm"></div>
       </section>
     </div>
     </div>
