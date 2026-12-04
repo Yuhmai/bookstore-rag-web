@@ -180,6 +180,7 @@ let viewedBookIds = loadViewedBookIds();
 let currentFeaturedSlide = 0;
 let featuredCarouselTimer = null;
 let lastBookCardTrigger = null;
+let legacyBookIds = new Map();
 const bookDetailsBackdrop = document.getElementById("book-details-backdrop");
 const bookDetailsCloseBtn = document.getElementById("book-details-close-btn");
 const bookDetailsTitle = document.getElementById("book-details-title");
@@ -342,7 +343,7 @@ function loadViewedBookIds() {
 function renderViewedBooks() {
   const groupsByKey = new Map(catalogGroups.map((group) => [group.key, group]));
   const viewedVolumes = viewedBookIds.map((id) => {
-    const book = booksById.get(id);
+    const book = booksById.get(id) || legacyBookIds.get(id);
     if (book) return book;
     const legacyGroup = groupsByKey.get(id);
     return legacyGroup ? getDefaultGroupVolume(legacyGroup) : null;
@@ -639,6 +640,7 @@ function renderCatalogRows(rows) {
   catalogRows = rows;
   books = rows.map((row, index) => ({
     id: row.id,
+    legacyId: row.legacy_id || "",
     seriesId: row.series_id || "",
     title: row.title,
     author: row.author || "",
@@ -656,8 +658,15 @@ function renderCatalogRows(rows) {
     index
   }));
   booksById = new Map(books.map((book) => [book.id, book]));
+  legacyBookIds = new Map(books.filter((book) => book.legacyId).map((book) => [book.legacyId, book]));
   renderBookCards();
 
+  const migratedCart = new Map();
+  Array.from(cart).forEach(([id, quantity]) => {
+    const currentId = booksById.has(id) ? id : (legacyBookIds.get(id)?.id || id);
+    migratedCart.set(currentId, Math.min(99, (migratedCart.get(currentId) || 0) + quantity));
+  });
+  cart = migratedCart;
   cart = new Map(Array.from(cart).filter(([id]) => {
     const book = booksById.get(id);
     return book && book.inStock && book.isActive;
@@ -669,7 +678,7 @@ function renderCatalogRows(rows) {
 async function loadCatalogFromSupabase() {
   const { data, error } = await supabaseClient
     .from("book_catalog")
-    .select("id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
+    .select("id, legacy_id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
     .eq("is_active", true)
     .order("title");
   if (error) throw error;
@@ -931,7 +940,7 @@ function closeBookDetails() {
 function openLinkedBookFromHash() {
   if (!window.location.hash.startsWith("#book=")) return;
   const bookId = decodeURIComponent(window.location.hash.slice("#book=".length));
-  const selectedBook = booksById.get(bookId);
+  const selectedBook = booksById.get(bookId) || legacyBookIds.get(bookId);
   if (!selectedBook) return;
   const group = catalogGroups.find((item) =>
     item.books.some((book) => book.id === selectedBook.id)
@@ -1202,18 +1211,6 @@ function setBookImportMessage(message, isError = false) {
   bookImportMessage.classList.toggle("error", isError);
 }
 
-function createBookId() {
-  return window.crypto.randomUUID
-    ? `book_${window.crypto.randomUUID()}`
-    : `book_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-}
-
-function createSeriesId() {
-  return window.crypto.randomUUID
-    ? `series_${window.crypto.randomUUID()}`
-    : `series_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-}
-
 function normalizeImportHeader(value) {
   return normalizeText(String(value ?? ""));
 }
@@ -1288,7 +1285,6 @@ async function parseBookImportRows(sheetRows) {
   ]);
   const rows = [];
   const errors = [];
-  const importedIds = new Set();
 
   sheetRows.slice(1).forEach((cells, index) => {
     if (!cells.some((cell) => String(cell ?? "").trim())) return;
@@ -1304,7 +1300,6 @@ async function parseBookImportRows(sheetRows) {
     const editionDetails = String(getImportCell(cells, columns, "edition_details")).trim();
     const description = String(getImportCell(cells, columns, "description")).trim();
     const providedId = String(getImportCell(cells, columns, "id")).trim();
-    const id = providedId || createBookId();
 
     if (!title) rowErrors.push("thiếu Tên sách");
     if (!author) rowErrors.push("thiếu Tác giả");
@@ -1318,8 +1313,7 @@ async function parseBookImportRows(sheetRows) {
     if (publisher.length > 160) rowErrors.push("Nhà xuất bản vượt quá 160 ký tự");
     if (editionDetails.length > 300) rowErrors.push("Chi tiết phiên bản vượt quá 300 ký tự");
     if (description.length > 2000) rowErrors.push("Mô tả vượt quá 2000 ký tự");
-    if (importedIds.has(id)) rowErrors.push(`ID "${id}" bị lặp trong file`);
-    importedIds.add(id);
+    if (providedId) rowErrors.push("ID do hệ thống tạo tự động; hãy để trống cột ID.");
 
     if (rowErrors.length > 0) {
       errors.push(`Dòng ${rowNumber}: ${rowErrors.join("; ")}`);
@@ -1329,7 +1323,6 @@ async function parseBookImportRows(sheetRows) {
     rows.push({
       rowNumber,
       book: {
-        id,
         title,
         author,
         publisher,
@@ -1347,19 +1340,6 @@ async function parseBookImportRows(sheetRows) {
 
   if (rows.length === 0 && errors.length === 0) {
     errors.push("Không tìm thấy hàng truyện nào trong file.");
-  }
-
-  if (rows.length > 0) {
-    const ids = rows.map(({ book }) => book.id);
-    const { data, error } = await supabaseClient
-      .from("book_catalog")
-      .select("id")
-      .in("id", ids);
-    if (error) throw error;
-    const existingIds = new Set(data.map((book) => book.id));
-    rows.forEach(({ rowNumber, book }) => {
-      if (existingIds.has(book.id)) errors.push(`Dòng ${rowNumber}: ID "${book.id}" đã tồn tại; không có truyện nào được cập nhật.`);
-    });
   }
 
   return { rows, errors };
@@ -1397,10 +1377,10 @@ function renderBookImportPreview(rows, errors) {
 function downloadBookImportTemplate() {
   if (!window.XLSX) throw new Error("Không tải được thư viện Excel. Hãy tải lại trang rồi thử lại.");
   const worksheet = window.XLSX.utils.aoa_to_sheet([[
-    "ID", "Tên sách", "Tác giả", "Nhà xuất bản", "Danh mục", "Giá (VNĐ)", "Phiên bản",
+    "Tên sách", "Tác giả", "Nhà xuất bản", "Danh mục", "Giá (VNĐ)", "Phiên bản",
     "Chi tiết phiên bản", "Mô tả", "Còn hàng (TRUE/FALSE)"
   ]]);
-  worksheet["!cols"] = [{ wch: 30 }, { wch: 32 }, { wch: 22 }, { wch: 24 }, { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 32 }, { wch: 50 }, { wch: 22 }];
+  worksheet["!cols"] = [{ wch: 32 }, { wch: 22 }, { wch: 24 }, { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 32 }, { wch: 50 }, { wch: 22 }];
   const workbook = window.XLSX.utils.book_new();
   window.XLSX.utils.book_append_sheet(workbook, worksheet, "Danh sach truyen");
   window.XLSX.writeFile(workbook, "mau-nhap-truyen.xlsx");
@@ -2752,7 +2732,6 @@ bookAdminForm.addEventListener("submit", async (event) => {
       successMessage = "Đã cập nhật thông tin truyện.";
     } else if (formMode === "new-story") {
       const series = {
-        id: createSeriesId(),
         title: String(formData.get("title") || "").trim(),
         author: String(formData.get("author") || "").trim(),
         publisher: String(formData.get("publisher") || "").trim(),
@@ -2778,7 +2757,7 @@ bookAdminForm.addEventListener("submit", async (event) => {
         throw new Error("Giá sách phải là số nguyên dương.");
       }
       const book = {
-        id: existingId || createBookId(),
+        ...(existingId ? { id: existingId } : {}),
         series_id: seriesId,
         title: String(formData.get("title")).trim(),
         author: String(formData.get("author")).trim(),

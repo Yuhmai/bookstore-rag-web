@@ -293,8 +293,38 @@ create trigger set_book_series_key_before_update
   before update of title on public.book_series
   for each row execute function public.set_book_series_key();
 
+create or replace function public.set_book_series_id()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_next_number bigint;
+begin
+  if new.id is null or btrim(new.id) = '' or new.id !~ '^book_[0-9]+$' then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('create-book-series-id'));
+    select coalesce(max((substring(id from '^book_([0-9]+)$'))::bigint), 0) + 1
+      into v_next_number
+      from public.book_series
+      where id ~ '^book_[0-9]+$';
+    new.id := 'book_' || case
+      when v_next_number < 1000 then pg_catalog.lpad(v_next_number::text, 3, '0')
+      else v_next_number::text
+    end;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists set_book_series_id_before_insert on public.book_series;
+create trigger set_book_series_id_before_insert
+  before insert on public.book_series
+  for each row execute function public.set_book_series_id();
+
 create table if not exists public.book_catalog (
   id text primary key,
+  legacy_id text not null default '',
   series_id text,
   title text not null,
   price bigint not null check (price > 0),
@@ -312,6 +342,7 @@ create table if not exists public.book_catalog (
 );
 
 alter table public.book_catalog
+  add column if not exists legacy_id text not null default '',
   add column if not exists author text not null default '',
   add column if not exists publisher text not null default '',
   add column if not exists category text not null default 'manga',
@@ -323,6 +354,10 @@ alter table public.book_catalog
   add column if not exists updated_at timestamptz not null default now(),
   add column if not exists series_id text,
   add column if not exists created_at timestamptz;
+
+create index if not exists book_catalog_legacy_id_idx
+  on public.book_catalog (legacy_id)
+  where legacy_id <> '';
 
 update public.book_catalog
 set created_at = coalesce(created_at, updated_at, now())
@@ -342,6 +377,7 @@ declare
   v_series_key text;
   v_series_id text;
   v_title_key text;
+  v_next_volume_number bigint;
 begin
   if auth.uid() is not null and not public.is_admin() then
     raise exception 'Bạn không có quyền thêm tập truyện.';
@@ -361,10 +397,8 @@ begin
       from public.book_series
       where series_key = v_series_key;
     if not found then
-      v_series_id := 'series_' || pg_catalog.gen_random_uuid()::text;
-      insert into public.book_series (id, title, author, publisher, category, description)
+      insert into public.book_series (title, author, publisher, category, description)
       values (
-        v_series_id,
         public.book_series_title(new.title),
         coalesce(new.author, ''),
         coalesce(new.publisher, ''),
@@ -389,6 +423,31 @@ begin
       and pg_catalog.left(v_title_key, pg_catalog.char_length(v_series_key) + 1) <> (v_series_key || ' ') then
       raise exception 'Tập không khớp với truyện đã chọn.';
     end if;
+  end if;
+
+  if tg_op = 'INSERT'
+    and (
+      new.id is null
+      or btrim(new.id) = ''
+      or pg_catalog.left(new.id, pg_catalog.char_length(new.series_id) + 1) <> (new.series_id || '_')
+      or pg_catalog.substring(new.id from pg_catalog.char_length(new.series_id) + 2) !~ '^[0-9]+$'
+    ) then
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('create-book-volume:' || new.series_id)
+    );
+    select coalesce(
+      max((pg_catalog.substring(id from pg_catalog.char_length(new.series_id) + 2))::bigint),
+      0
+    ) + 1
+      into v_next_volume_number
+      from public.book_catalog
+      where series_id = new.series_id
+        and pg_catalog.left(id, pg_catalog.char_length(new.series_id) + 1) = (new.series_id || '_')
+        and pg_catalog.substring(id from pg_catalog.char_length(new.series_id) + 2) ~ '^[0-9]+$';
+    new.id := new.series_id || '_' || case
+      when v_next_volume_number < 1000 then pg_catalog.lpad(v_next_volume_number::text, 3, '0')
+      else v_next_volume_number::text
+    end;
   end if;
   return new;
 end;
@@ -477,19 +536,28 @@ insert into public.book_catalog (
   id, title, author, publisher, category, price, edition,
   edition_details, description, in_stock, is_active
 )
-values
-  ('book_01', 'Chú Thuật Hồi Chiến - Tập 20', 'Gege Akutami', 'NXB Kim Đồng', 'manga', 30000, 'regular', 'Bản Thường (Tặng kèm Bookmark)', 'Cuộc chiến sinh tử tại Căn cứ Sendai thuộc Tử Diệt Hồi Du bước vào cao trào.', true, true),
-  ('book_02', 'Thám Tử Lừng Danh Conan - Tập 100', 'Gosho Aoyama', 'NXB Kim Đồng', 'detective', 25000, 'regular', 'Bản Thường', 'Conan cùng những người bạn tiếp tục đối mặt với các vụ án mới và vận dụng khả năng suy luận để tìm ra sự thật.', true, true),
-  ('book_03', 'Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5', 'Fuse', 'Skybooks', 'lightnovel', 115000, 'regular', 'Bản Thường', 'Trong lúc Rimuru vắng mặt, Tempest nhận tin một nhóm người có vũ trang đang tiến đến.', true, true),
-  ('book_04', 'Dáng Hình Thanh Âm (Boxset 7 Tập)', 'Yoshitoki Oima', 'NXB Trẻ', 'boxset', 245000, 'boxset special', 'Hộp cứng + 7 Postcard + Sổ tay', 'Câu chuyện về sự chuộc lỗi, tình bạn và sự thấu cảm giữa Ishida và Nishimiya.', true, true),
-  ('book_05', 'Spy x Family - Gia Đình Điệp Viên - Tập 12', 'Tatsuya Endo', 'NXB Kim Đồng', 'manga', 25000, 'regular', 'Bản Thường (Kèm Thẻ Anya)', 'Twilight lập một gia đình giả với nữ sát thủ và cô bé ngoại cảm Anya.', true, true)
+select
+  seed.id, seed.title, seed.author, seed.publisher, seed.category, seed.price, seed.edition,
+  seed.edition_details, seed.description, seed.in_stock, seed.is_active
+from (values
+  ('book_01', 'Chú Thuật Hồi Chiến - Tập 20', 'Gege Akutami', 'NXB Kim Đồng', 'manga', 30000::bigint, 'regular', 'Bản Thường (Tặng kèm Bookmark)', 'Cuộc chiến sinh tử tại Căn cứ Sendai thuộc Tử Diệt Hồi Du bước vào cao trào.', true, true),
+  ('book_02', 'Thám Tử Lừng Danh Conan - Tập 100', 'Gosho Aoyama', 'NXB Kim Đồng', 'detective', 25000::bigint, 'regular', 'Bản Thường', 'Conan cùng những người bạn tiếp tục đối mặt với các vụ án mới và vận dụng khả năng suy luận để tìm ra sự thật.', true, true),
+  ('book_03', 'Về Chuyện Tôi Chuyển Sinh Thành Slime - Tập 5', 'Fuse', 'Skybooks', 'lightnovel', 115000::bigint, 'regular', 'Bản Thường', 'Trong lúc Rimuru vắng mặt, Tempest nhận tin một nhóm người có vũ trang đang tiến đến.', true, true),
+  ('book_04', 'Dáng Hình Thanh Âm (Boxset 7 Tập)', 'Yoshitoki Oima', 'NXB Trẻ', 'boxset', 245000::bigint, 'boxset special', 'Hộp cứng + 7 Postcard + Sổ tay', 'Câu chuyện về sự chuộc lỗi, tình bạn và sự thấu cảm giữa Ishida và Nishimiya.', true, true),
+  ('book_05', 'Spy x Family - Gia Đình Điệp Viên - Tập 12', 'Tatsuya Endo', 'NXB Kim Đồng', 'manga', 25000::bigint, 'regular', 'Bản Thường (Kèm Thẻ Anya)', 'Twilight lập một gia đình giả với nữ sát thủ và cô bé ngoại cảm Anya.', true, true)
+) as seed(id, title, author, publisher, category, price, edition, edition_details, description, in_stock, is_active)
+where not exists (
+  select 1
+  from public.book_catalog as existing_book
+  where existing_book.title = seed.title
+)
 on conflict (id) do update
   set author = case when book_catalog.author = '' then excluded.author else book_catalog.author end,
       publisher = case when book_catalog.publisher = '' then excluded.publisher else book_catalog.publisher end,
-      category = case when book_catalog.author = '' then excluded.category else book_catalog.category end,
-      edition = case when book_catalog.author = '' then excluded.edition else book_catalog.edition end,
-      edition_details = case when book_catalog.author = '' then excluded.edition_details else book_catalog.edition_details end,
-      description = case when book_catalog.author = '' then excluded.description else book_catalog.description end,
+      category = case when book_catalog.category = '' then excluded.category else book_catalog.category end,
+      edition = case when book_catalog.edition = '' then excluded.edition else book_catalog.edition end,
+      edition_details = case when book_catalog.edition_details = '' then excluded.edition_details else book_catalog.edition_details end,
+      description = case when book_catalog.description = '' then excluded.description else book_catalog.description end,
       updated_at = now();
 
 do $$
@@ -560,6 +628,12 @@ where exists (
   select 1
   from public.book_catalog as books
   where books.series_id = series.id and books.is_active = true
+)
+and not exists (
+  select 1
+  from public.homepage_banners as existing_banner
+  where existing_banner.destination_type = 'series'
+    and existing_banner.destination_id = series.id
 )
 on conflict (id) do nothing;
 
@@ -885,5 +959,102 @@ $$;
 
 revoke all on function public.place_order(text, text, text, jsonb) from public, anon;
 grant execute on function public.place_order(text, text, text, jsonb) to authenticated;
+
+do $$
+declare
+  v_series_id_map jsonb;
+  v_book_id_map jsonb;
+begin
+  if exists (
+    select 1
+    from public.book_series
+    where id !~ '^book_[0-9]+$'
+  ) or exists (
+    select 1
+    from public.book_catalog
+    where id !~ ('^' || series_id || '_[0-9]+$')
+  ) then
+    select coalesce(jsonb_object_agg(old_id, new_id), '{}'::jsonb)
+      into v_series_id_map
+      from (
+        select
+          id as old_id,
+          'book_' || case
+            when series_number < 1000 then pg_catalog.lpad(series_number::text, 3, '0')
+            else series_number::text
+          end as new_id
+        from (
+          select
+            id,
+            pg_catalog.row_number() over (order by series_key, title, id) as series_number
+          from public.book_series
+        ) as numbered_series
+      ) as mapped_series;
+
+    select coalesce(jsonb_object_agg(old_id, new_id), '{}'::jsonb)
+      into v_book_id_map
+      from (
+        select
+          old_id,
+          new_series_id || '_' || case
+            when volume_number < 1000 then pg_catalog.lpad(volume_number::text, 3, '0')
+            else volume_number::text
+          end as new_id
+        from (
+          select
+            books.id as old_id,
+            v_series_id_map ->> books.series_id as new_series_id,
+            pg_catalog.row_number() over (
+              partition by books.series_id
+              order by books.created_at, books.title, books.id
+            ) as volume_number
+          from public.book_catalog as books
+        ) as numbered_books
+      ) as mapped_books;
+
+    alter table public.book_catalog drop constraint if exists book_catalog_series_id_fkey;
+    alter table public.cart_items drop constraint if exists cart_items_book_catalog_id_fkey;
+    alter table public.order_items drop constraint if exists order_items_book_catalog_id_fkey;
+    alter table public.book_catalog drop constraint if exists book_catalog_pkey;
+    alter table public.book_series drop constraint if exists book_series_pkey;
+
+    update public.cart_items as cart
+      set book_id = v_book_id_map ->> cart.book_id
+      where v_book_id_map ? cart.book_id;
+    update public.order_items as order_item
+      set book_id = v_book_id_map ->> order_item.book_id
+      where order_item.book_id is not null
+        and v_book_id_map ? order_item.book_id;
+    update public.homepage_banners as banner
+      set destination_id = v_series_id_map ->> banner.destination_id
+      where banner.destination_type = 'series'
+        and v_series_id_map ? banner.destination_id;
+    update public.homepage_banners as banner
+      set destination_id = v_book_id_map ->> banner.destination_id
+      where banner.destination_type = 'book'
+        and v_book_id_map ? banner.destination_id;
+    update public.book_series as series
+      set id = v_series_id_map ->> series.id;
+    update public.book_catalog as books
+      set legacy_id = coalesce(nullif(books.legacy_id, ''), books.id),
+          id = v_book_id_map ->> books.id,
+          series_id = v_series_id_map ->> books.series_id;
+
+    alter table public.book_series
+      add constraint book_series_pkey primary key (id);
+    alter table public.book_catalog
+      add constraint book_catalog_pkey primary key (id);
+    alter table public.book_catalog
+      add constraint book_catalog_series_id_fkey
+      foreign key (series_id) references public.book_series (id) on delete cascade;
+    alter table public.cart_items
+      add constraint cart_items_book_catalog_id_fkey
+      foreign key (book_id) references public.book_catalog (id) on delete cascade;
+    alter table public.order_items
+      add constraint order_items_book_catalog_id_fkey
+      foreign key (book_id) references public.book_catalog (id) on delete set null;
+  end if;
+end;
+$$;
 
 notify pgrst, 'reload schema';

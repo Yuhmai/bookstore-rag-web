@@ -146,15 +146,15 @@ def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
     product_ids = list(dict.fromkeys(
         str(meta.get("id", "")).strip()
         for meta in docs_meta
-        if str(meta.get("id", "")).strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(meta.get("id", "")).strip())
     ))
     if not product_ids:
         return []
 
-    product_filter = "in.(" + ",".join(f'"{product_id}"' for product_id in product_ids) + ")"
+    product_filter = ",".join(f'"{product_id}"' for product_id in product_ids)
     query = urlencode({
-        "id": product_filter,
-        "select": "id,title,price,in_stock,edition_details,is_active",
+        "or": f"(id.in.({product_filter}),legacy_id.in.({product_filter}))",
+        "select": "id,legacy_id,title,price,in_stock,edition_details,is_active",
     })
     request = Request(
         f"{SUPABASE_URL}/rest/v1/book_catalog?{query}",
@@ -167,11 +167,19 @@ def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
     with urlopen(request, timeout=8) as response:
         inventory_rows = json.loads(response.read().decode("utf-8"))
 
-    inventory_by_id = {
-        str(row["id"]): row
-        for row in inventory_rows
-        if row.get("is_active") is not False
-    }
+    inventory_by_id = {}
+    inventory_by_legacy_id = {}
+    for row in inventory_rows:
+        if row.get("is_active") is False:
+            continue
+        inventory_by_id[str(row["id"])] = row
+        if row.get("legacy_id"):
+            inventory_by_legacy_id[str(row["legacy_id"])] = row
+    inventory_by_id.update({
+        legacy_id: row
+        for legacy_id, row in inventory_by_legacy_id.items()
+        if legacy_id not in inventory_by_id
+    })
 
     refreshed_docs = []
     for metadata in docs_meta:
@@ -181,6 +189,7 @@ def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
             continue
 
         updated = dict(metadata)
+        updated["id"] = str(row["id"])
         updated["title"] = row.get("title") or updated.get("title", "")
         updated["price"] = row.get("price")
         updated["in_stock"] = row.get("in_stock") is True
