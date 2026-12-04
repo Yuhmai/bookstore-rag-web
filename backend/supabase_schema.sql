@@ -707,11 +707,18 @@ declare
   v_constraint record;
 begin
   for v_constraint in
-    select conname, conrelid::regclass as table_name
-    from pg_constraint
-    where contype = 'f'
-      and confrelid = 'public.book_catalog'::regclass
-      and conrelid in ('public.cart_items'::regclass, 'public.order_items'::regclass)
+    select fk.conname, fk.conrelid::regclass as table_name
+    from pg_catalog.pg_constraint as fk
+    where fk.contype = 'f'
+      and fk.conrelid in ('public.cart_items'::regclass, 'public.order_items'::regclass)
+      and pg_catalog.array_length(fk.conkey, 1) = 1
+      and exists (
+        select 1
+        from pg_catalog.pg_attribute as column_info
+        where column_info.attrelid = fk.conrelid
+          and column_info.attnum = fk.conkey[1]
+          and column_info.attname = 'book_id'
+      )
   loop
     execute format('alter table %s drop constraint %I', v_constraint.table_name, v_constraint.conname);
   end loop;
@@ -964,6 +971,7 @@ do $$
 declare
   v_series_id_map jsonb;
   v_book_id_map jsonb;
+  v_constraint record;
 begin
   if exists (
     select 1
@@ -1012,9 +1020,42 @@ begin
         ) as numbered_books
       ) as mapped_books;
 
-    alter table public.book_catalog drop constraint if exists book_catalog_series_id_fkey;
-    alter table public.cart_items drop constraint if exists cart_items_book_catalog_id_fkey;
-    alter table public.order_items drop constraint if exists order_items_book_catalog_id_fkey;
+    for v_constraint in
+      select conname, conrelid::regclass as table_name
+      from pg_catalog.pg_constraint as fk
+      where fk.contype = 'f'
+        and (
+          (
+            fk.conrelid in ('public.cart_items'::regclass, 'public.order_items'::regclass)
+            and pg_catalog.array_length(fk.conkey, 1) = 1
+            and exists (
+              select 1
+              from pg_catalog.pg_attribute as column_info
+              where column_info.attrelid = fk.conrelid
+                and column_info.attnum = fk.conkey[1]
+                and column_info.attname = 'book_id'
+            )
+          )
+          or (
+            fk.conrelid = 'public.book_catalog'::regclass
+            and pg_catalog.array_length(fk.conkey, 1) = 1
+            and exists (
+              select 1
+              from pg_catalog.pg_attribute as column_info
+              where column_info.attrelid = fk.conrelid
+                and column_info.attnum = fk.conkey[1]
+                and column_info.attname = 'series_id'
+            )
+          )
+        )
+    loop
+      execute pg_catalog.format(
+        'alter table %s drop constraint %I',
+        v_constraint.table_name,
+        v_constraint.conname
+      );
+    end loop;
+
     alter table public.book_catalog drop constraint if exists book_catalog_pkey;
     alter table public.book_series drop constraint if exists book_series_pkey;
 
