@@ -173,6 +173,20 @@ as $$
   );
 $$;
 
+create or replace function public.book_volume_key(p_title text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(
+    (pg_catalog.regexp_match(pg_catalog.lower(coalesce(p_title, '')), 'boxset\s*([0-9]+)'))[1],
+    (pg_catalog.regexp_match(pg_catalog.lower(coalesce(p_title, '')), 'tập\s*([0-9]+)'))[1],
+    (pg_catalog.regexp_match(pg_catalog.lower(coalesce(p_title, '')), 'vol\.?\s*([0-9]+)'))[1],
+    'single'
+  );
+$$;
+
 create table if not exists public.book_series (
   id text primary key,
   series_key text not null unique,
@@ -549,7 +563,10 @@ from (values
 where not exists (
   select 1
   from public.book_catalog as existing_book
-  where existing_book.title = seed.title
+  where public.book_series_key(existing_book.title) = public.book_series_key(seed.title)
+    and public.book_volume_key(existing_book.title) = public.book_volume_key(seed.title)
+    and existing_book.edition = seed.edition
+    and existing_book.edition_details = seed.edition_details
 )
 on conflict (id) do update
   set author = case when book_catalog.author = '' then excluded.author else book_catalog.author end,
@@ -853,6 +870,7 @@ $$;
 
 revoke all on function public.book_series_key(text) from public, anon, authenticated;
 revoke all on function public.book_series_title(text) from public, anon, authenticated;
+revoke all on function public.book_volume_key(text) from public, anon, authenticated;
 revoke all on function public.update_book_series(text, text, text, text, text, text) from public, anon;
 revoke all on function public.delete_hidden_book_series(text) from public, anon;
 grant execute on function public.update_book_series(text, text, text, text, text, text) to authenticated;
@@ -1095,6 +1113,59 @@ begin
       add constraint order_items_book_catalog_id_fkey
       foreign key (book_id) references public.book_catalog (id) on delete set null;
   end if;
+end;
+$$;
+
+do $$
+declare
+  v_duplicate record;
+begin
+  for v_duplicate in
+    select
+      duplicate.id as duplicate_id,
+      canonical.id as canonical_id,
+      canonical.image_url as canonical_image_url
+    from public.book_catalog as duplicate
+    cross join lateral (
+      select candidate.id, candidate.image_url
+      from public.book_catalog as candidate
+      where candidate.id <> duplicate.id
+        and candidate.series_id = duplicate.series_id
+        and public.book_volume_key(candidate.title) = public.book_volume_key(duplicate.title)
+        and candidate.edition = duplicate.edition
+        and candidate.edition_details = duplicate.edition_details
+        and candidate.price = duplicate.price
+        and candidate.category = duplicate.category
+        and candidate.is_active = true
+        and coalesce(candidate.image_url, '') <> ''
+      order by candidate.created_at, candidate.id
+      limit 1
+    ) as canonical
+    where duplicate.is_active = true
+      and coalesce(duplicate.image_url, '') = ''
+  loop
+    insert into public.cart_items as existing_cart (user_id, book_id, quantity, updated_at)
+    select cart.user_id, v_duplicate.canonical_id, cart.quantity, now()
+    from public.cart_items as cart
+    where cart.book_id = v_duplicate.duplicate_id
+    on conflict (user_id, book_id) do update
+      set quantity = least(99, existing_cart.quantity + excluded.quantity),
+          updated_at = now();
+
+    delete from public.cart_items
+    where book_id = v_duplicate.duplicate_id;
+
+    update public.homepage_banners
+      set destination_id = v_duplicate.canonical_id
+      where destination_type = 'book'
+        and destination_id = v_duplicate.duplicate_id;
+
+    update public.book_catalog
+      set image_url = v_duplicate.canonical_image_url,
+          is_active = false,
+          updated_at = now()
+      where id = v_duplicate.duplicate_id;
+  end loop;
 end;
 $$;
 
