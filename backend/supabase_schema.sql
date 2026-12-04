@@ -430,20 +430,20 @@ begin
       new.id is null
       or btrim(new.id) = ''
       or pg_catalog.left(new.id, pg_catalog.char_length(new.series_id) + 1) <> (new.series_id || '_')
-      or pg_catalog.substring(new.id from pg_catalog.char_length(new.series_id) + 2) !~ '^[0-9]+$'
+      or pg_catalog.substr(new.id, pg_catalog.char_length(new.series_id) + 2) !~ '^[0-9]+$'
     ) then
     perform pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtext('create-book-volume:' || new.series_id)
     );
     select coalesce(
-      max((pg_catalog.substring(id from pg_catalog.char_length(new.series_id) + 2))::bigint),
+      max((pg_catalog.substr(id, pg_catalog.char_length(new.series_id) + 2))::bigint),
       0
     ) + 1
       into v_next_volume_number
       from public.book_catalog
       where series_id = new.series_id
         and pg_catalog.left(id, pg_catalog.char_length(new.series_id) + 1) = (new.series_id || '_')
-        and pg_catalog.substring(id from pg_catalog.char_length(new.series_id) + 2) ~ '^[0-9]+$';
+        and pg_catalog.substr(id, pg_catalog.char_length(new.series_id) + 2) ~ '^[0-9]+$';
     new.id := new.series_id || '_' || case
       when v_next_volume_number < 1000 then pg_catalog.lpad(v_next_volume_number::text, 3, '0')
       else v_next_volume_number::text
