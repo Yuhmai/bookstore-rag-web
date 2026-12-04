@@ -633,6 +633,11 @@ body {
 }
 
 .book-card h3 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 1.1rem;
   margin-bottom: 6px;
 }

@@ -321,6 +321,7 @@ function buildBookCard(group, volume = null) {
 
   const title = document.createElement("h3");
   title.textContent = volume ? volume.title : group.title;
+  title.title = title.textContent;
   const priceBook = volume || getDefaultGroupVolume(group);
   const price = document.createElement("p");
   price.className = "book-card-price";
