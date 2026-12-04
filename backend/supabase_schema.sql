@@ -262,7 +262,7 @@ $$;
 alter table public.homepage_banners enable row level security;
 revoke all on public.homepage_banners from anon, authenticated;
 grant select on public.homepage_banners to anon, authenticated;
-grant insert, update on public.homepage_banners to authenticated;
+grant insert, update, delete on public.homepage_banners to authenticated;
 drop policy if exists homepage_banners_read_active on public.homepage_banners;
 create policy homepage_banners_read_active on public.homepage_banners
   for select to anon, authenticated using (is_active = true);
@@ -275,6 +275,9 @@ create policy homepage_banners_admin_insert on public.homepage_banners
 drop policy if exists homepage_banners_admin_update on public.homepage_banners;
 create policy homepage_banners_admin_update on public.homepage_banners
   for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists homepage_banners_admin_delete on public.homepage_banners;
+create policy homepage_banners_admin_delete on public.homepage_banners
+  for delete to authenticated using (public.is_admin());
 
 create index if not exists homepage_banners_active_order_idx
   on public.homepage_banners (is_active, sort_order, created_at);

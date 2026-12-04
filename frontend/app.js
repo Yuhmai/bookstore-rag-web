@@ -1774,10 +1774,77 @@ function renderAdminBannerList() {
         visibilityButton.disabled = false;
       }
     });
-    actions.append(editButton, visibilityButton);
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "admin-series-action admin-series-delete";
+    deleteButton.textContent = "Xóa";
+    deleteButton.setAttribute("aria-label", `Xóa banner ${banner.title}`);
+    deleteButton.addEventListener("click", () => deleteAdminBanner(banner, deleteButton));
+    actions.append(editButton, visibilityButton, deleteButton);
     row.append(details, actions);
     adminBannerList.appendChild(row);
   });
+}
+
+async function deleteAdminBanner(banner, button) {
+  if (!supabaseClient || !currentUser || currentUserIsAdmin !== true) {
+    setAdminBannerStatus("Bạn cần đăng nhập bằng tài khoản admin để quản lý banner.", true);
+    return;
+  }
+  if (!window.confirm(`Xóa vĩnh viễn banner “${banner.title}”?`)) return;
+
+  button.disabled = true;
+  setAdminBannerStatus("Đang xóa banner...");
+  try {
+    const { data, error } = await supabaseClient
+      .from("homepage_banners")
+      .delete()
+      .eq("id", banner.id)
+      .select("id");
+    if (error) throw error;
+    if (!data?.some((row) => row.id === banner.id)) {
+      throw new Error("Không tìm thấy banner hoặc bạn không có quyền xóa.");
+    }
+  } catch (error) {
+    console.error("Không thể xóa banner:", error);
+    setAdminBannerStatus(`Không thể xóa banner: ${error.message}`, true);
+    button.disabled = false;
+    return;
+  }
+
+  if (adminBannerForm.elements.namedItem("id").value === banner.id) {
+    resetAdminBannerForm();
+  }
+
+  const cleanupWarnings = [];
+  const imageUrls = new Set([banner.image_url, banner.artwork_image_url].filter(Boolean));
+  for (const imageUrl of imageUrls) {
+    const isUsedByAnotherBanner = adminBanners.some((otherBanner) =>
+      otherBanner.id !== banner.id
+      && [otherBanner.image_url, otherBanner.artwork_image_url].includes(imageUrl)
+    );
+    if (isUsedByAnotherBanner) continue;
+    try {
+      await removeBannerImage(imageUrl);
+    } catch (error) {
+      console.error("Đã xóa banner nhưng không thể dọn ảnh:", error);
+      cleanupWarnings.push(error.message);
+    }
+  }
+
+  try {
+    await refreshAdminBanners();
+  } catch (error) {
+    console.error("Đã xóa banner nhưng không thể tải lại danh sách:", error);
+    setAdminBannerStatus(`Đã xóa banner nhưng không thể tải lại danh sách: ${error.message}`, true);
+    return;
+  }
+  if (cleanupWarnings.length > 0) {
+    setAdminBannerStatus(`Đã xóa banner nhưng không thể dọn ảnh: ${cleanupWarnings.join("; ")}`, true);
+  } else {
+    setAdminBannerStatus("");
+  }
+  showAdminToast("Đã xóa banner.");
 }
 
 async function refreshAdminBanners() {
