@@ -1030,7 +1030,8 @@ editionFilter.addEventListener("change", filterAndSortBooks);
 stockFilter.addEventListener("change", filterAndSortBooks);
 sortSelect.addEventListener("change", filterAndSortBooks);
 categoryLinks.forEach((link) => {
-  link.addEventListener("click", () => {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
     searchInput.value = "";
     selectedCategory = link.dataset.category;
     filterAndSortBooks();
