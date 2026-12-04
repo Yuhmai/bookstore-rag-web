@@ -164,6 +164,7 @@ const supabaseClient = window.supabase && supabaseConfig
   : null;
 let catalogRows = [];
 let catalogGroups = [];
+let catalogLoaded = false;
 let featuredSlides = [];
 let adminCatalogRows = [];
 let adminSeriesRows = [];
@@ -355,8 +356,8 @@ function renderViewedBooks() {
     return legacyGroup ? getDefaultGroupVolume(legacyGroup) : null;
   }).filter(Boolean);
   const resolvedIds = [...new Set(viewedVolumes.map((book) => book.id))].slice(0, maxViewedBooks);
-  if (resolvedIds.some((id, index) => id !== viewedBookIds[index])
-    || resolvedIds.length !== viewedBookIds.length) {
+  if (catalogLoaded && (resolvedIds.some((id, index) => id !== viewedBookIds[index])
+    || resolvedIds.length !== viewedBookIds.length)) {
     viewedBookIds = resolvedIds;
     saveViewedBookIds();
   }
@@ -644,6 +645,7 @@ function renderBookCards() {
 
 function renderCatalogRows(rows) {
   catalogRows = rows;
+  catalogLoaded = true;
   books = rows.map((row, index) => ({
     id: row.id,
     legacyId: row.legacy_id || "",
