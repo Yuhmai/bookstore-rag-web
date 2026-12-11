@@ -207,22 +207,111 @@ def query_pinecone_sync(vector: list[float], top_k: int = 4) -> list[dict]:
     return results
 
 
-async def refresh_inventory_async(docs_meta: list[dict]) -> list[dict]:
-    product_ids = list(dict.fromkeys(
-        str(meta.get("id", "")).strip()
-        for meta in docs_meta
-        if re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(meta.get("id", "")).strip())
-    ))
-    if not product_ids:
+CATEGORY_LABELS = {
+    "manga": "Manga",
+    "lightnovel": "Light Novel",
+    "detective": "Tiểu thuyết Trinh thám",
+    "boxset": "Boxset",
+}
+
+EDITION_LABELS = {
+    "regular": "Bản Thường",
+    "special": "Bản Đặc Biệt",
+    "limited": "Bản Giới Hạn",
+    "boxset special": "Boxset Đặc Biệt",
+}
+
+QUERY_STOP_WORDS = {
+    "ban", "co", "khong", "khongg", "cho", "minh", "toi", "hoi", "tim",
+    "sach", "truyen", "cuon", "quyen", "tap", "bo", "nao", "la", "cua", "va",
+    "ve", "the", "loai", "gia", "bao", "nhieu", "con", "hang", "khong", "a", "nha", "nhe",
+}
+
+
+def format_catalog_book_text(row: dict) -> str:
+    title = str(row.get("title") or "").strip()
+    author = str(row.get("author") or "Đang cập nhật").strip()
+    publisher = str(row.get("publisher") or "Đang cập nhật").strip()
+    category_key = str(row.get("category") or "").strip().lower()
+    category_label = CATEGORY_LABELS.get(category_key, category_key or "Đang cập nhật")
+    edition_key = str(row.get("edition") or "regular").strip().lower()
+    edition_details = str(row.get("edition_details") or "").strip()
+    edition_text = edition_details or EDITION_LABELS.get(edition_key, edition_key or "Bản Thường")
+    price = int(row.get("price") or 0)
+    stock_text = "Còn hàng" if row.get("in_stock") is True else "Tạm hết hàng"
+    description = str(row.get("description") or "").strip()
+
+    lines = [
+        f"Tên sách: {title}",
+        f"Tác giả: {author} | Nhà xuất bản: {publisher}",
+        f"Thể loại: {category_label}",
+        f"Phiên bản & Quà tặng: {edition_text}",
+        f"Giá bán: {price:,} VNĐ | Trạng thái kho: {stock_text}",
+    ]
+    if description:
+        lines.append(f"Tóm tắt nội dung: {description}")
+    return "\n".join(lines)
+
+
+def build_doc_from_catalog_row(row: dict) -> dict:
+    return {
+        "id": str(row["id"]),
+        "title": str(row.get("title") or ""),
+        "price": row.get("price"),
+        "in_stock": row.get("in_stock") is True,
+        "edition_details": str(row.get("edition_details") or ""),
+        "text": format_catalog_book_text(row),
+    }
+
+
+def rank_catalog_rows_lexically(query_text: str, active_rows: list[dict], limit: int = 3) -> list[dict]:
+    query_norm = normalize_title(query_text)
+    tokens = [t for t in query_norm.split() if len(t) >= 2 and t not in QUERY_STOP_WORDS]
+    if not tokens:
         return []
 
-    product_filter = ",".join(f'"{product_id}"' for product_id in product_ids)
+    scored: list[tuple[int, dict]] = []
+    for row in active_rows:
+        title_norm = normalize_title(str(row.get("title") or ""))
+        title_words = title_norm.split()
+        author_words = normalize_title(str(row.get("author") or "")).split()
+        category_words = normalize_title(
+            CATEGORY_LABELS.get(str(row.get("category") or "").lower(), "")
+        ).split()
+        desc_words = normalize_title(str(row.get("description") or "")).split()
+
+        def has_token(words: list[str], token: str) -> bool:
+            return any(
+                w == token or (len(token) >= 4 and token in w)
+                for w in words
+            )
+
+        score = 0
+        if len(query_norm) >= 4 and query_norm in title_norm:
+            score += 20
+        for token in tokens:
+            if has_token(title_words, token):
+                score += 6
+            elif has_token(author_words, token):
+                score += 4
+            elif has_token(category_words, token):
+                score += 3
+            elif has_token(desc_words, token):
+                score += 1
+        if score >= 6:
+            scored.append((score, row))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [row for _, row in scored[:limit]]
+
+
+async def refresh_inventory_async(docs_meta: list[dict], query_text: str = "") -> list[dict]:
     http_client = await get_http_client()
     response = await http_client.get(
         f"{SUPABASE_URL}/rest/v1/book_catalog",
         params={
-            "or": f"(id.in.({product_filter}),legacy_id.in.({product_filter}))",
-            "select": "id,legacy_id,title,price,in_stock,edition_details,is_active",
+            "is_active": "eq.true",
+            "select": "id,legacy_id,title,author,publisher,category,price,edition,edition_details,description,in_stock,is_active",
         },
         headers={
             "apikey": SUPABASE_PUBLISHABLE_KEY,
@@ -231,11 +320,11 @@ async def refresh_inventory_async(docs_meta: list[dict]) -> list[dict]:
         },
     )
     response.raise_for_status()
-    inventory_rows = response.json()
+    active_rows = response.json()
 
     inventory_by_id: dict[str, dict] = {}
     inventory_by_legacy_id: dict[str, dict] = {}
-    for row in inventory_rows:
+    for row in active_rows:
         if row.get("is_active") is False:
             continue
         inventory_by_id[str(row["id"])] = row
@@ -244,41 +333,32 @@ async def refresh_inventory_async(docs_meta: list[dict]) -> list[dict]:
     for legacy_id, row in inventory_by_legacy_id.items():
         inventory_by_id.setdefault(legacy_id, row)
 
-    refreshed_docs = []
+    refreshed_docs: list[dict] = []
+    seen_ids: set[str] = set()
+
+    # Ưu tiên kết quả khớp trực tiếp tên sách/tác giả trong danh mục hiện tại của Supabase
+    for row in rank_catalog_rows_lexically(query_text, active_rows, limit=3):
+        doc_id = str(row["id"])
+        if doc_id in seen_ids:
+            continue
+        seen_ids.add(doc_id)
+        refreshed_docs.append(build_doc_from_catalog_row(row))
+
+    # Bổ sung kết quả truy xuất ngữ nghĩa từ Pinecone, nhưng luôn dựng lại nội dung chuẩn từ Supabase
     for metadata in docs_meta:
         product_id = str(metadata.get("id", "")).strip()
         row = inventory_by_id.get(product_id)
         if not row:
             continue
-
-        updated = dict(metadata)
-        updated["id"] = str(row["id"])
-        updated["title"] = row.get("title") or updated.get("title", "")
-        updated["price"] = row.get("price")
-        updated["in_stock"] = row.get("in_stock") is True
-        updated["edition_details"] = row.get("edition_details") or updated.get("edition_details", "")
-
-        price_line = (
-            f"Giá bán: {int(row['price']):,} VNĐ | "
-            f"Trạng thái kho: {'Còn hàng' if updated['in_stock'] else 'Tạm hết hàng'}"
-        )
-        cleaned_lines = [
-            line
-            for line in str(updated.get("text", "")).splitlines()
-            if not line.strip().lower().startswith("link đặt mua:")
-        ]
-        for line_index, line in enumerate(cleaned_lines):
-            if line.strip().lower().startswith("giá bán:"):
-                cleaned_lines[line_index] = price_line
-                break
-        else:
-            cleaned_lines.append(price_line)
-        updated["text"] = "\n".join(cleaned_lines)
-        refreshed_docs.append(updated)
+        doc_id = str(row["id"])
+        if doc_id in seen_ids:
+            continue
+        seen_ids.add(doc_id)
+        refreshed_docs.append(build_doc_from_catalog_row(row))
         if len(refreshed_docs) >= 3:
             break
 
-    return refreshed_docs
+    return refreshed_docs[:3]
 
 
 async def generate_fast_reply_async(model_name: str, prompt: str) -> str:
@@ -364,7 +444,7 @@ def get_reply_product_docs(reply_text: str, docs_meta: list[dict]) -> list[dict]
 
     if matched:
         return matched[:2]
-    return docs_meta[:1]
+    return []
 
 
 def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) -> str:
@@ -466,7 +546,7 @@ async def chat_endpoint(req: ChatRequest):
             timeout=10.0,
         )
         docs_meta = await asyncio.wait_for(
-            refresh_inventory_async(docs_meta),
+            refresh_inventory_async(docs_meta, clean_msg),
             timeout=10.0,
         )
 
@@ -474,7 +554,7 @@ async def chat_endpoint(req: ChatRequest):
             f"{meta['id']}:{meta.get('price')}:{int(meta.get('in_stock', False))}"
             for meta in docs_meta
         )
-        cache_key = f"v3-live-inventory:{normalized_query}:{inventory_snapshot}"
+        cache_key = f"v4-live-catalog:{normalized_query}:{inventory_snapshot}"
         cached = lru_get(RESPONSE_CACHE, cache_key)
         if cached:
             return {"reply": cached}
