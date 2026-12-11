@@ -125,6 +125,7 @@ let bannerArtworkImagePreviewObjectUrl = "";
 let bannerArtworkImageValidationError = "";
 let adminBanners = [];
 let homepageBanners = null;
+let isInitialBannerLoadPending = true;
 let selectedBookImage = null;
 let currentBookImageUrl = "";
 let bookImagePreviewObjectUrl = "";
@@ -563,6 +564,11 @@ function showFeaturedArtworkPlaceholder(artwork, titleText) {
 function renderFeaturedCarousel() {
   featuredTrack.replaceChildren();
   featuredPagination.replaceChildren();
+  if (homepageBanners === null && isInitialBannerLoadPending) {
+    featuredCarousel.hidden = true;
+    stopFeaturedCarousel();
+    return;
+  }
   featuredSlides = homepageBanners === null
     ? catalogGroups.map((group) => ({
       id: group.id,
@@ -757,26 +763,7 @@ function renderCatalogRows(rows) {
   if (!currentUser) saveCart();
 }
 
-async function loadCatalogFromSupabase() {
-  const { data, error } = await supabaseClient
-    .from("book_catalog")
-    .select("id, legacy_id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
-    .eq("is_active", true)
-    .order("title");
-  if (error) throw error;
-  renderCatalogRows(data);
-  catalogStatus.textContent = "";
-  openLinkedBookFromHash();
-  try {
-    await loadHomepageBanners();
-  } catch (bannerError) {
-    console.error("Không thể tải banner trang chủ:", bannerError);
-    featuredCarouselStatus.textContent = "Không tải được banner đã lưu. Hãy kiểm tra schema Supabase.";
-    featuredCarouselStatus.hidden = false;
-  }
-}
-
-async function loadHomepageBanners() {
+async function fetchHomepageBannersData() {
   const { data, error } = await supabaseClient
     .from("homepage_banners")
     .select("id, title, description, image_url, artwork_type, artwork_image_url, text_effects_enabled, button_text, destination_type, destination_id, destination_url, sort_order, is_active")
@@ -784,7 +771,49 @@ async function loadHomepageBanners() {
     .order("sort_order")
     .order("created_at");
   if (error) throw error;
-  homepageBanners = data || [];
+  return data || [];
+}
+
+async function loadCatalogFromSupabase() {
+  const [catalogResult, bannerResult] = await Promise.allSettled([
+    supabaseClient
+      .from("book_catalog")
+      .select("id, legacy_id, series_id, title, author, publisher, category, price, edition, edition_details, image_url, description, in_stock, is_active, created_at")
+      .eq("is_active", true)
+      .order("title"),
+    fetchHomepageBannersData()
+  ]);
+
+  isInitialBannerLoadPending = false;
+
+  if (bannerResult.status === "fulfilled") {
+    homepageBanners = bannerResult.value;
+    featuredCarouselStatus.hidden = true;
+    featuredCarouselStatus.textContent = "";
+  } else {
+    console.error("Không thể tải banner trang chủ:", bannerResult.reason);
+    featuredCarouselStatus.textContent = "Không tải được banner đã lưu. Hãy kiểm tra schema Supabase.";
+    featuredCarouselStatus.hidden = false;
+  }
+
+  if (catalogResult.status === "rejected") {
+    renderFeaturedCarousel();
+    throw catalogResult.reason;
+  }
+  const { data, error } = catalogResult.value;
+  if (error) {
+    renderFeaturedCarousel();
+    throw error;
+  }
+
+  renderCatalogRows(data);
+  catalogStatus.textContent = "";
+  openLinkedBookFromHash();
+}
+
+async function loadHomepageBanners() {
+  homepageBanners = await fetchHomepageBannersData();
+  isInitialBannerLoadPending = false;
   featuredCarouselStatus.hidden = true;
   featuredCarouselStatus.textContent = "";
   renderFeaturedCarousel();
@@ -2705,12 +2734,16 @@ function closeAdminBannerPanel() {
 
 async function initializeSupabase() {
   if (!supabaseClient) {
+    isInitialBannerLoadPending = false;
+    renderFeaturedCarousel();
     setAccountMessage("Không tải được Supabase SDK hoặc cấu hình kết nối.");
     return;
   }
   try {
     await loadCatalogFromSupabase();
   } catch (error) {
+    isInitialBannerLoadPending = false;
+    renderFeaturedCarousel();
     console.error("Không thể tải danh mục sách từ Supabase:", error);
     catalogStatus.textContent = "Đang hiển thị danh mục dự phòng; dữ liệu Supabase chưa tải được.";
   }
