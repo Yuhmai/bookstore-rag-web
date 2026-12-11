@@ -426,25 +426,53 @@ def normalize_title(text: str) -> str:
 def get_reply_product_docs(reply_text: str, docs_meta: list[dict]) -> list[dict]:
     """Chỉ giữ các đầu sách thực sự xuất hiện trong câu trả lời để gắn đúng link đặt mua."""
     normalized_reply = normalize_title(reply_text)
-    matched = []
+    padded_reply = f" {normalized_reply} "
+    exact_matches: list[tuple[int, dict]] = []
 
     for meta in docs_meta:
         title = str(meta.get("title", "")).strip()
         if not title:
             continue
-
         title_normalized = normalize_title(title)
-        title_variants = [
-            title_normalized,
-            re.split(r"\s*(?:-\s*(?:tập|trọn bộ)|(?:tập|boxset)\s+\d)", title_normalized, maxsplit=1)[0].strip(),
-            " ".join(title_normalized.split()[:4]),
-        ]
-        if any(variant and len(variant) >= 5 and variant in normalized_reply for variant in title_variants):
-            matched.append(meta)
+        if not title_normalized:
+            continue
+        pos = padded_reply.find(f" {title_normalized} ")
+        if pos != -1:
+            exact_matches.append((pos, meta))
 
-    if matched:
-        return matched[:2]
-    return []
+    if exact_matches:
+        exact_matches.sort(key=lambda item: item[0])
+        return [meta for _, meta in exact_matches[:2]]
+
+    fallback_matches: list[tuple[int, dict]] = []
+    for meta in docs_meta:
+        title = str(meta.get("title", "")).strip()
+        if not title:
+            continue
+        title_normalized = normalize_title(title)
+        series_prefix = re.split(
+            r"\s*(?:tap|tron bo|boxset)\b",
+            title_normalized,
+            maxsplit=1,
+        )[0].strip()
+        volume_match = re.search(r"\btap\s+(\d+)\b", title_normalized)
+        if volume_match:
+            volume_num = volume_match.group(1)
+            if not re.search(rf"\b{re.escape(volume_num)}\b", normalized_reply):
+                continue
+
+        candidates = [title_normalized]
+        if series_prefix and len(series_prefix) >= 5:
+            candidates.append(series_prefix)
+        for variant in candidates:
+            if len(variant) >= 5:
+                pos = padded_reply.find(f" {variant} ")
+                if pos != -1:
+                    fallback_matches.append((pos, meta))
+                    break
+
+    fallback_matches.sort(key=lambda item: item[0])
+    return [meta for _, meta in fallback_matches[:2]]
 
 
 def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) -> str:
