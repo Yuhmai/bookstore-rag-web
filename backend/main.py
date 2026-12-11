@@ -1,21 +1,23 @@
 ﻿import asyncio
-import json
 import os
 import re
-import unicodedata
 import traceback
+import unicodedata
 from collections import OrderedDict
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import TypeVar
+
+import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from google import genai
 from google.genai import types
 from pinecone import Pinecone
+from pydantic import BaseModel
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 # Đặt timeout cứng 18 giây cho mọi cuộc gọi HTTP tới Google Gemini (đơn vị: milliseconds)
 client = genai.Client(
@@ -24,7 +26,8 @@ client = genai.Client(
 )
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index("bookstore-index")
-FRONTEND_URL = "https://bookstore-rag-web.vercel.app"
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "https://bookstore-rag-web.vercel.app").rstrip("/")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://aotexuwqlsitvcdndatg.supabase.co").rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.getenv(
     "SUPABASE_PUBLISHABLE_KEY",
@@ -40,9 +43,13 @@ DEFAULT_MODELS = [
 CANDIDATE_MODELS: list[str] = list(DEFAULT_MODELS)
 MODELS_DISCOVERED = False
 ACTIVE_MODEL: str | None = None
+MODEL_DISCOVERY_LOCK = asyncio.Lock()
 
 MAX_CACHE_SIZE = 200
 RESPONSE_CACHE: OrderedDict[str, str] = OrderedDict()
+EMBEDDING_CACHE: OrderedDict[str, list[float]] = OrderedDict()
+
+T = TypeVar("T")
 
 RETRYABLE_ERROR_MARKERS = (
     "404",
@@ -58,29 +65,75 @@ RETRYABLE_ERROR_MARKERS = (
     "TIMED OUT",
 )
 
+EXCLUDED_MODEL_KEYWORDS = (
+    "image",
+    "tts",
+    "audio",
+    "live",
+    "embedding",
+    "computer",
+    "robotics",
+    "omni",
+    "deep-research",
+)
 
-def discover_candidate_models() -> list[str]:
-    """Lấy danh sách mô hình Gemini Free Tier ưu tiên tốc độ (chạy lười, không chặn khởi động)."""
-    candidates = []
-    excluded = (
-        "image",
-        "tts",
-        "audio",
-        "live",
-        "embedding",
-        "computer",
-        "robotics",
-        "omni",
-        "deep-research",
+_http_client: httpx.AsyncClient | None = None
+
+
+def create_http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(8.0),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
     )
+
+
+async def get_http_client() -> httpx.AsyncClient:
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = create_http_client()
+    return _http_client
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _http_client
+    _http_client = create_http_client()
     try:
-        for m in client.models.list():
+        yield
+    finally:
+        if _http_client is not None and not _http_client.is_closed:
+            await _http_client.aclose()
+            _http_client = None
+
+
+def lru_get(cache: OrderedDict[str, T], key: str) -> T | None:
+    if key in cache:
+        cache.move_to_end(key)
+        return cache[key]
+    return None
+
+
+def lru_set(cache: OrderedDict[str, T], key: str, value: T, max_size: int = MAX_CACHE_SIZE) -> None:
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > max_size:
+        cache.popitem(last=False)
+
+
+async def discover_candidate_models_async() -> tuple[list[str], bool]:
+    """Lấy danh sách mô hình Gemini Free Tier ưu tiên tốc độ."""
+    candidates: list[str] = []
+    discovered_ok = False
+    try:
+        pager = await client.aio.models.list()
+        async for m in pager:
             actions = getattr(m, "supported_actions", None) or []
             name = getattr(m, "name", "")
             lower_name = name.lower()
             if "generateContent" in actions and "gemini" in lower_name:
-                if not any(kw in lower_name for kw in excluded):
+                if not any(kw in lower_name for kw in EXCLUDED_MODEL_KEYWORDS):
                     candidates.append(name)
+        discovered_ok = bool(candidates)
     except Exception as e:
         print(f"Cảnh báo khi lấy danh sách model: {e}")
 
@@ -101,33 +154,45 @@ def discover_candidate_models() -> list[str]:
         + others
         + DEFAULT_MODELS
     )
-    return list(dict.fromkeys(ordered))
+    return list(dict.fromkeys(ordered)), discovered_ok
 
 
-def get_cached_reply(cache_key: str) -> str | None:
-    if cache_key in RESPONSE_CACHE:
-        RESPONSE_CACHE.move_to_end(cache_key)
-        return RESPONSE_CACHE[cache_key]
-    return None
+async def ensure_candidate_models() -> None:
+    global CANDIDATE_MODELS, MODELS_DISCOVERED
+    if MODELS_DISCOVERED:
+        return
+    async with MODEL_DISCOVERY_LOCK:
+        if MODELS_DISCOVERED:
+            return
+        try:
+            discovered, ok = await asyncio.wait_for(
+                discover_candidate_models_async(),
+                timeout=6.0,
+            )
+            if discovered:
+                CANDIDATE_MODELS = discovered
+            if ok:
+                MODELS_DISCOVERED = True
+        except Exception as disc_err:
+            print(f"Bỏ qua dò model tự động do chậm/lỗi: {disc_err}")
 
 
-def set_cached_reply(cache_key: str, reply: str) -> None:
-    RESPONSE_CACHE[cache_key] = reply
-    RESPONSE_CACHE.move_to_end(cache_key)
-    while len(RESPONSE_CACHE) > MAX_CACHE_SIZE:
-        RESPONSE_CACHE.popitem(last=False)
+async def embed_query_async(query_text: str, normalized_query: str) -> list[float]:
+    cached_vector = lru_get(EMBEDDING_CACHE, normalized_query)
+    if cached_vector is not None:
+        return cached_vector
 
-
-def embed_query_sync(query_text: str) -> list[float]:
-    emb_res = client.models.embed_content(
+    emb_res = await client.aio.models.embed_content(
         model="gemini-embedding-001",
         contents=query_text,
         config=types.EmbedContentConfig(output_dimensionality=768),
     )
-    return emb_res.embeddings[0].values
+    vector = list(emb_res.embeddings[0].values)
+    lru_set(EMBEDDING_CACHE, normalized_query, vector)
+    return vector
 
 
-def query_pinecone_sync(vector: list[float], top_k: int = 3) -> list[dict]:
+def query_pinecone_sync(vector: list[float], top_k: int = 4) -> list[dict]:
     search_res = index.query(vector=vector, top_k=top_k, include_metadata=True)
     matches = getattr(search_res, "matches", None) or search_res.get("matches", [])
     results = []
@@ -142,7 +207,7 @@ def query_pinecone_sync(vector: list[float], top_k: int = 3) -> list[dict]:
     return results
 
 
-def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
+async def refresh_inventory_async(docs_meta: list[dict]) -> list[dict]:
     product_ids = list(dict.fromkeys(
         str(meta.get("id", "")).strip()
         for meta in docs_meta
@@ -152,34 +217,32 @@ def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
         return []
 
     product_filter = ",".join(f'"{product_id}"' for product_id in product_ids)
-    query = urlencode({
-        "or": f"(id.in.({product_filter}),legacy_id.in.({product_filter}))",
-        "select": "id,legacy_id,title,price,in_stock,edition_details,is_active",
-    })
-    request = Request(
-        f"{SUPABASE_URL}/rest/v1/book_catalog?{query}",
+    http_client = await get_http_client()
+    response = await http_client.get(
+        f"{SUPABASE_URL}/rest/v1/book_catalog",
+        params={
+            "or": f"(id.in.({product_filter}),legacy_id.in.({product_filter}))",
+            "select": "id,legacy_id,title,price,in_stock,edition_details,is_active",
+        },
         headers={
             "apikey": SUPABASE_PUBLISHABLE_KEY,
             "Authorization": f"Bearer {SUPABASE_PUBLISHABLE_KEY}",
             "Accept": "application/json",
         },
     )
-    with urlopen(request, timeout=8) as response:
-        inventory_rows = json.loads(response.read().decode("utf-8"))
+    response.raise_for_status()
+    inventory_rows = response.json()
 
-    inventory_by_id = {}
-    inventory_by_legacy_id = {}
+    inventory_by_id: dict[str, dict] = {}
+    inventory_by_legacy_id: dict[str, dict] = {}
     for row in inventory_rows:
         if row.get("is_active") is False:
             continue
         inventory_by_id[str(row["id"])] = row
         if row.get("legacy_id"):
             inventory_by_legacy_id[str(row["legacy_id"])] = row
-    inventory_by_id.update({
-        legacy_id: row
-        for legacy_id, row in inventory_by_legacy_id.items()
-        if legacy_id not in inventory_by_id
-    })
+    for legacy_id, row in inventory_by_legacy_id.items():
+        inventory_by_id.setdefault(legacy_id, row)
 
     refreshed_docs = []
     for metadata in docs_meta:
@@ -197,25 +260,31 @@ def refresh_inventory_sync(docs_meta: list[dict]) -> list[dict]:
 
         price_line = (
             f"Giá bán: {int(row['price']):,} VNĐ | "
-            f"Trạng thái kho: {'Còn hàng' if row.get('in_stock') is True else 'Tạm hết hàng'}"
+            f"Trạng thái kho: {'Còn hàng' if updated['in_stock'] else 'Tạm hết hàng'}"
         )
-        text_lines = str(updated.get("text", "")).splitlines()
-        for line_index, line in enumerate(text_lines):
+        cleaned_lines = [
+            line
+            for line in str(updated.get("text", "")).splitlines()
+            if not line.strip().lower().startswith("link đặt mua:")
+        ]
+        for line_index, line in enumerate(cleaned_lines):
             if line.strip().lower().startswith("giá bán:"):
-                text_lines[line_index] = price_line
+                cleaned_lines[line_index] = price_line
                 break
         else:
-            text_lines.append(price_line)
-        updated["text"] = "\n".join(text_lines)
+            cleaned_lines.append(price_line)
+        updated["text"] = "\n".join(cleaned_lines)
         refreshed_docs.append(updated)
+        if len(refreshed_docs) >= 3:
+            break
 
     return refreshed_docs
 
 
-def generate_fast_reply_sync(model_name: str, prompt: str) -> str:
+async def generate_fast_reply_async(model_name: str, prompt: str) -> str:
     """Gọi Gemini ở chế độ nhanh (tắt thinking_budget để giảm độ trễ xuống ~1.5-2.5s)."""
     try:
-        res = client.models.generate_content(
+        res = await client.aio.models.generate_content(
             model=model_name,
             contents=prompt,
             config=types.GenerateContentConfig(
@@ -229,7 +298,7 @@ def generate_fast_reply_sync(model_name: str, prompt: str) -> str:
     except Exception as e:
         err_upper = str(e).upper()
         if "400" in err_upper or "INVALID_ARGUMENT" in err_upper:
-            res = client.models.generate_content(
+            res = await client.aio.models.generate_content(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(temperature=0.3),
@@ -299,10 +368,9 @@ def get_reply_product_docs(reply_text: str, docs_meta: list[dict]) -> list[dict]
 
 
 def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) -> str:
-    """Loại bỏ link mua do mô hình tự tạo và thay bằng URL từ metadata Pinecone."""
-    reply_text = re.sub(r"https?://[^\s<>)]+", "", reply_text, flags=re.IGNORECASE)
+    """Loại bỏ link mua do mô hình tự tạo và thay bằng URL từ metadata chuẩn."""
     reply_text = re.sub(
-        r"\[Đặt mua tại đây\]\(https?://[^)\s]+\)",
+        r"\[Đặt mua[^\]]*\]\(https?://[^)\s]+\)",
         "",
         reply_text,
         flags=re.IGNORECASE,
@@ -312,31 +380,29 @@ def attach_authoritative_purchase_links(reply_text: str, docs_meta: list[dict]) 
         lambda match: match.group(1),
         reply_text,
     )
+    reply_text = re.sub(r"https?://[^\s<>)]+", "", reply_text, flags=re.IGNORECASE)
 
     product_docs = get_reply_product_docs(reply_text, docs_meta)
     purchase_lines = []
-    seen_urls = set()
+    seen_ids = set()
 
     for meta in product_docs:
         title = str(meta.get("title", "")).strip()
         product_id = str(meta.get("id", "")).strip()
-        if not product_id:
+        if not product_id or product_id in seen_ids:
             continue
-        if product_id in seen_urls:
-            continue
-        seen_urls.add(product_id)
+        seen_ids.add(product_id)
         label = f"Đặt mua {title}" if title else "Đặt mua tại đây"
         purchase_lines.append(f"- [{label}]({FRONTEND_URL}/#book={product_id})")
 
+    cleaned = re.sub(r"(?:\n\s*){3,}", "\n\n", reply_text).strip()
     if not purchase_lines:
-        return reply_text.strip()
+        return cleaned
 
-    cleaned = reply_text.strip()
-    cleaned = re.sub(r"(?:\n\s*){3,}", "\n\n", cleaned).strip()
     return f"{cleaned}\n\n" + "\n".join(purchase_lines)
 
 
-app = FastAPI(title="Bookstore AI Chatbot API")
+app = FastAPI(title="Bookstore AI Chatbot API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -364,18 +430,20 @@ Quy tắc trả lời bắt buộc:
 
 
 @app.get("/")
+@app.get("/health")
 def health_check():
     return {
         "status": "OK",
         "message": "Backend Chatbot Bán Sách đã sẵn sàng hoạt động!",
         "active_model": ACTIVE_MODEL,
         "cache_entries": len(RESPONSE_CACHE),
+        "embedding_cache_entries": len(EMBEDDING_CACHE),
     }
 
 
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest):
-    global ACTIVE_MODEL, CANDIDATE_MODELS, MODELS_DISCOVERED
+    global ACTIVE_MODEL
 
     clean_msg = req.message.strip()
     if not clean_msg:
@@ -383,64 +451,48 @@ async def chat_endpoint(req: ChatRequest):
     if len(clean_msg) > 1000:
         raise HTTPException(status_code=400, detail="Câu hỏi quá dài (tối đa 1000 ký tự).")
 
+    normalized_query = " ".join(clean_msg.lower().split())
+
     try:
-        # Bước 1: Mã hóa câu hỏi thành véc-tơ 768 chiều trong threadpool với timeout cứng 12s
+        # Bước 1: Mã hóa câu hỏi thành véc-tơ 768 chiều (có LRU cache cho câu hỏi lặp lại)
         q_emb = await asyncio.wait_for(
-            asyncio.to_thread(embed_query_sync, clean_msg),
+            embed_query_async(clean_msg, normalized_query),
             timeout=12.0,
         )
 
-        # Bước 2: Truy vấn Top 3 đầu sách liên quan nhất trên Pinecone (timeout cứng 10s)
+        # Bước 2: Truy vấn Pinecone (lấy top 4 để trừ trường hợp sách đã ẩn) rồi làm mới tồn kho từ Supabase
         docs_meta = await asyncio.wait_for(
-            asyncio.to_thread(query_pinecone_sync, q_emb, 3),
+            asyncio.to_thread(query_pinecone_sync, q_emb, 4),
             timeout=10.0,
         )
         docs_meta = await asyncio.wait_for(
-            asyncio.to_thread(refresh_inventory_sync, docs_meta),
+            refresh_inventory_async(docs_meta),
             timeout=10.0,
         )
+
         inventory_snapshot = "|".join(
             f"{meta['id']}:{meta.get('price')}:{int(meta.get('in_stock', False))}"
             for meta in docs_meta
         )
-        cache_key = (
-            "v3-live-inventory:"
-            + " ".join(clean_msg.lower().split())
-            + ":"
-            + inventory_snapshot
-        )
-        cached = get_cached_reply(cache_key)
+        cache_key = f"v3-live-inventory:{normalized_query}:{inventory_snapshot}"
+        cached = lru_get(RESPONSE_CACHE, cache_key)
         if cached:
             return {"reply": cached}
 
-        context_parts = []
-        for meta in docs_meta:
-            text = str(meta.get("text", "")).strip()
-            title = str(meta.get("title", "")).strip()
-            url = str(meta.get("url", "")).strip()
-            context_parts.append(
-                f"{text}\nLiên kết đặt mua chính xác cho “{title}”: {url}"
-            )
-        context = "\n\n---\n\n".join(context_parts)
+        context = "\n\n---\n\n".join(
+            str(meta.get("text", "")).strip()
+            for meta in docs_meta
+            if str(meta.get("text", "")).strip()
+        )
 
-        # Bước 3: Ghép ngữ cảnh và thử tối đa 4 mô hình nhanh nhất (không bao giờ treo vòng lặp)
+        # Bước 3: Ghép ngữ cảnh và thử tối đa 4 mô hình nhanh nhất
         full_prompt = (
             f"{SYSTEM_PROMPT}\n\n"
             f"=== DỮ LIỆU KHO SÁCH ===\n{context}\n\n"
             f"=== CÂU HỎI KHÁCH HÀNG ===\n{clean_msg}"
         )
 
-        if not MODELS_DISCOVERED:
-            try:
-                discovered = await asyncio.wait_for(
-                    asyncio.to_thread(discover_candidate_models),
-                    timeout=6.0,
-                )
-                if discovered:
-                    CANDIDATE_MODELS = discovered
-                MODELS_DISCOVERED = True
-            except Exception as disc_err:
-                print(f"Bỏ qua dò model tự động do chậm/lỗi: {disc_err}")
+        await ensure_candidate_models()
 
         models_to_try = (
             [ACTIVE_MODEL] + [m for m in CANDIDATE_MODELS if m != ACTIVE_MODEL]
@@ -452,12 +504,12 @@ async def chat_endpoint(req: ChatRequest):
         for model_name in models_to_try:
             try:
                 reply_text = await asyncio.wait_for(
-                    asyncio.to_thread(generate_fast_reply_sync, model_name, full_prompt),
+                    generate_fast_reply_async(model_name, full_prompt),
                     timeout=18.0,
                 )
                 reply_text = attach_authoritative_purchase_links(reply_text, docs_meta)
                 ACTIVE_MODEL = model_name
-                set_cached_reply(cache_key, reply_text)
+                lru_set(RESPONSE_CACHE, cache_key, reply_text)
                 print(f"--> Trả lời bằng mô hình: {model_name}")
                 return {"reply": reply_text}
             except asyncio.TimeoutError as timeout_err:

@@ -1,19 +1,21 @@
 import json
 import os
 import time
+from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from pinecone import Pinecone, ServerlessSpec
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
+CATALOG_PATH = Path(__file__).resolve().parent / "books_catalog.json"
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 INDEX_NAME = "bookstore-index"
 
 def run_ingestion():
-    with open("books_catalog.json", "r", encoding="utf-8") as f:
+    with CATALOG_PATH.open("r", encoding="utf-8") as f:
         books = json.load(f)
 
     vectors_to_upsert = []

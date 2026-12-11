@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nhà Sách Trực Tuyến - Trợ Lý AI Tư Vấn Sách & Truyện</title>
+  <link rel="preconnect" href="https://aotexuwqlsitvcdndatg.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -471,20 +473,19 @@
 
     <!-- Nút gợi ý câu hỏi nhanh -->
     <div class="quick-prompts">
-      <button onclick="sendQuickPrompt('Có bộ Boxset nào kèm quà tặng đặc biệt không?')">🎁 Boxset kèm quà tặng</button>
-      <button onclick="sendQuickPrompt('Có manga phép thuật trường học nào u tối không?')">⚡ Manga phép thuật u tối</button>
-      <button onclick="sendQuickPrompt('Spy x Family tập 12 còn hàng không?')">📦 Kiểm tra Spy x Family 12</button>
+      <button type="button" data-prompt="Có bộ Boxset nào kèm quà tặng đặc biệt không?">🎁 Boxset kèm quà tặng</button>
+      <button type="button" data-prompt="Có manga phép thuật trường học nào u tối không?">⚡ Manga phép thuật u tối</button>
+      <button type="button" data-prompt="Spy x Family tập 12 còn hàng không?">📦 Kiểm tra Spy x Family 12</button>
     </div>
 
     <div class="chat-input-area">
-      <input type="text" id="user-input" placeholder="Nhập câu hỏi tìm sách của bạn..." />
-      <button id="send-btn">Gửi</button>
+      <input type="text" id="user-input" maxlength="1000" placeholder="Nhập câu hỏi tìm sách của bạn..." />
+      <button id="send-btn" type="button">Gửi</button>
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
-  <script src="supabase-config.js"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2" defer></script>
+  <script src="supabase-config.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

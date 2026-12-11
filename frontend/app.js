@@ -135,26 +135,77 @@ const bookImageExtensions = new Map([
   ["image/webp", "webp"]
 ]);
 const maxBookImageSize = 5 * 1024 * 1024;
+const SHEETJS_CDN_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+let sheetJsLoadPromise = null;
 
-let books = bookCards.map((card, index) => ({
-  id: card.dataset.id,
-  seriesId: card.dataset.seriesId || "",
-  title: card.querySelector("h3").textContent.trim(),
-  author: card.querySelector(".author").textContent.trim().replace(/^Tác giả:\s*/, ""),
-  publisher: card.querySelector(".badge")?.textContent.trim() || "",
-  category: card.dataset.category,
-  edition: card.dataset.edition.split(/\s+/),
-  editionValue: card.dataset.edition,
-  editionDetails: card.dataset.editionDetails || "",
-  imageUrl: card.dataset.imageUrl || "",
-  description: "",
-  createdAt: card.dataset.createdAt || "",
-  price: Number(card.dataset.price),
-  inStock: card.dataset.stock === "true",
-  isActive: true,
-  index
-}));
+function debounce(fn, delay = 120) {
+  let timerId = null;
+  return (...args) => {
+    window.clearTimeout(timerId);
+    timerId = window.setTimeout(() => fn(...args), delay);
+  };
+}
+
+function ensureSheetJsLoaded() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (sheetJsLoadPromise) return sheetJsLoadPromise;
+  sheetJsLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = SHEETJS_CDN_URL;
+    script.async = true;
+    script.onload = () => {
+      if (window.XLSX) resolve(window.XLSX);
+      else {
+        sheetJsLoadPromise = null;
+        reject(new Error("Không tải được thư viện Excel."));
+      }
+    };
+    script.onerror = () => {
+      sheetJsLoadPromise = null;
+      reject(new Error("Không thể tải thư viện Excel. Hãy kiểm tra mạng và thử lại."));
+    };
+    document.head.appendChild(script);
+  });
+  return sheetJsLoadPromise;
+}
+
+function buildBookSearchIndex(book) {
+  const titleRawWords = normalizeText(book.title, false).split(/\s+/).filter(Boolean);
+  const titleFoldedWords = normalizeText(book.title).split(/\s+/).filter(Boolean);
+  const authorFoldedWords = normalizeText(book.author || "").split(/\s+/).filter(Boolean);
+  return {
+    titleRawWords,
+    titleFoldedWords,
+    titleRawCompact: titleRawWords.join(""),
+    titleFoldedCompact: titleFoldedWords.join(""),
+    authorFoldedWords
+  };
+}
+
+let books = bookCards.map((card, index) => {
+  const book = {
+    id: card.dataset.id,
+    seriesId: card.dataset.seriesId || "",
+    title: card.querySelector("h3").textContent.trim(),
+    author: card.querySelector(".author").textContent.trim().replace(/^Tác giả:\s*/, ""),
+    publisher: card.querySelector(".badge")?.textContent.trim() || "",
+    category: card.dataset.category,
+    edition: card.dataset.edition.split(/\s+/),
+    editionValue: card.dataset.edition,
+    editionDetails: card.dataset.editionDetails || "",
+    imageUrl: card.dataset.imageUrl || "",
+    description: "",
+    createdAt: card.dataset.createdAt || "",
+    price: Number(card.dataset.price),
+    inStock: card.dataset.stock === "true",
+    isActive: true,
+    index
+  };
+  book._search = buildBookSearchIndex(book);
+  return book;
+});
 let booksById = new Map(books.map((book) => [book.id, book]));
+let groupCardsByKey = new Map();
 const money = new Intl.NumberFormat("vi-VN");
 let cart = loadCart();
 let currentUser = null;
@@ -256,6 +307,16 @@ function getDefaultGroupVolume(group) {
   return volumes.find((book) => book.inStock) || volumes[0] || null;
 }
 
+function compareByTimestampDesc(a, b) {
+  const timeA = Date.parse(a.createdAt);
+  const timeB = Date.parse(b.createdAt);
+  const hasTimeA = Number.isFinite(timeA);
+  const hasTimeB = Number.isFinite(timeB);
+  if (hasTimeA && hasTimeB && timeA !== timeB) return timeB - timeA;
+  if (hasTimeA !== hasTimeB) return hasTimeA ? -1 : 1;
+  return b.index - a.index;
+}
+
 function getLatestGroupVolume(group) {
   return [...group.books].sort((a, b) => {
     const volumeA = getVolumeNumber(a.title);
@@ -263,14 +324,7 @@ function getLatestGroupVolume(group) {
     if (volumeA !== null && volumeB !== null && volumeA !== volumeB) return volumeB - volumeA;
     if (volumeA !== null && volumeB === null) return -1;
     if (volumeA === null && volumeB !== null) return 1;
-
-    const timeA = Date.parse(a.createdAt);
-    const timeB = Date.parse(b.createdAt);
-    const hasTimeA = Number.isFinite(timeA);
-    const hasTimeB = Number.isFinite(timeB);
-    if (hasTimeA && hasTimeB && timeA !== timeB) return timeB - timeA;
-    if (hasTimeA !== hasTimeB) return hasTimeA ? -1 : 1;
-    return b.index - a.index;
+    return compareByTimestampDesc(a, b);
   })[0] || null;
 }
 
@@ -288,11 +342,17 @@ function groupBooksBySeries(bookList) {
         publisher: book.publisher,
         category: book.category,
         index: book.index,
+        minPrice: Number.POSITIVE_INFINITY,
+        maxPrice: Number.NEGATIVE_INFINITY,
         books: []
       });
     }
     const group = groups.get(key);
     group.books.push(book);
+    if (Number.isFinite(book.price)) {
+      group.minPrice = Math.min(group.minPrice, book.price);
+      group.maxPrice = Math.max(group.maxPrice, book.price);
+    }
     if (!group.publisher && book.publisher) group.publisher = book.publisher;
     if (!group.author && book.author) group.author = book.author;
   });
@@ -375,9 +435,13 @@ function renderViewedBooks() {
     group.books.map((book) => [book.id, group])
   ));
   viewedBooksSection.hidden = viewedVolumes.length === 0;
-  viewedBooksGrid.replaceChildren(...viewedVolumes.slice(0, maxViewedBooks).map((book) =>
-    buildBookCard(groupsByBookId.get(book.id), book)
-  ));
+  viewedBooksGrid.replaceChildren(...viewedVolumes
+    .slice(0, maxViewedBooks)
+    .map((book) => {
+      const group = groupsByBookId.get(book.id);
+      return group ? buildBookCard(group, book) : null;
+    })
+    .filter(Boolean));
 }
 
 function saveViewedBookIds() {
@@ -631,20 +695,17 @@ function renderFeaturedCarousel() {
 function renderBookCards() {
   catalogGroups = groupBooksBySeries(books);
   renderFeaturedCarousel();
-  bookCards = catalogGroups.map((group) => buildBookCard(group));
+  groupCardsByKey = new Map();
+  bookCards = catalogGroups.map((group) => {
+    const card = buildBookCard(group);
+    groupCardsByKey.set(group.key, card);
+    return card;
+  });
   bookGrid.replaceChildren(...bookCards);
   const groupsByBookId = new Map(catalogGroups.flatMap((group) =>
     group.books.map((book) => [book.id, group])
   ));
-  const newestBooks = [...books].sort((a, b) => {
-    const timeA = Date.parse(a.createdAt);
-    const timeB = Date.parse(b.createdAt);
-    const hasTimeA = Number.isFinite(timeA);
-    const hasTimeB = Number.isFinite(timeB);
-    if (hasTimeA && hasTimeB && timeA !== timeB) return timeB - timeA;
-    if (hasTimeA !== hasTimeB) return hasTimeA ? -1 : 1;
-    return b.index - a.index;
-  });
+  const newestBooks = [...books].sort(compareByTimestampDesc);
   homeBookGrid.replaceChildren(...newestBooks.map((book) =>
     buildBookCard(groupsByBookId.get(book.id), book)
   ));
@@ -655,25 +716,29 @@ function renderBookCards() {
 function renderCatalogRows(rows) {
   catalogRows = rows;
   catalogLoaded = true;
-  books = rows.map((row, index) => ({
-    id: row.id,
-    legacyId: row.legacy_id || "",
-    seriesId: row.series_id || "",
-    title: row.title,
-    author: row.author || "",
-    publisher: getPublisherDisplayName(row.publisher || ""),
-    category: row.category || "manga",
-    edition: (row.edition || "regular").split(/\s+/),
-    editionValue: row.edition || "regular",
-    editionDetails: row.edition_details || "",
-    imageUrl: row.image_url || "",
-    description: row.description || "",
-    createdAt: row.created_at || "",
-    price: Number(row.price),
-    inStock: row.in_stock === true,
-    isActive: row.is_active !== false,
-    index
-  }));
+  books = rows.map((row, index) => {
+    const book = {
+      id: row.id,
+      legacyId: row.legacy_id || "",
+      seriesId: row.series_id || "",
+      title: row.title,
+      author: row.author || "",
+      publisher: getPublisherDisplayName(row.publisher || ""),
+      category: row.category || "manga",
+      edition: (row.edition || "regular").split(/\s+/),
+      editionValue: row.edition || "regular",
+      editionDetails: row.edition_details || "",
+      imageUrl: row.image_url || "",
+      description: row.description || "",
+      createdAt: row.created_at || "",
+      price: Number(row.price),
+      inStock: row.in_stock === true,
+      isActive: row.is_active !== false,
+      index
+    };
+    book._search = buildBookSearchIndex(book);
+    return book;
+  });
   booksById = new Map(books.map((book) => [book.id, book]));
   legacyBookIds = new Map(books.filter((book) => book.legacyId).map((book) => [book.legacyId, book]));
   renderBookCards();
@@ -780,47 +845,44 @@ function filterAndSortBooks() {
     .filter((token) => token.folded && !searchStopWords.has(token.folded));
   const authorTokens = normalizeText(authorSearchInput.value).split(/\s+/).filter(Boolean);
   const category = selectedCategory;
-  const searchDocuments = books.map((book) => {
-    const titleRawWords = normalizeText(book.title, false).split(/\s+/);
-    const titleFoldedWords = normalizeText(book.title).split(/\s+/);
-    return {
-      book,
-      titleRawWords,
-      titleFoldedWords,
-      titleRawCompact: titleRawWords.join(""),
-      titleFoldedCompact: titleFoldedWords.join("")
-    };
+  const selectedEdition = editionFilter.value;
+  const selectedStock = stockFilter.value;
+
+  const baseFilteredBooks = books.filter((book) => {
+    const matchesCategory = category === "all"
+      || (category === "manga-lightnovel" && ["manga", "lightnovel"].includes(book.category))
+      || book.category === category;
+    if (!matchesCategory) return false;
+
+    const matchesEdition = selectedEdition === "all" || book.edition.includes(selectedEdition);
+    if (!matchesEdition) return false;
+
+    const matchesStock = selectedStock === "all"
+      || (selectedStock === "in-stock" && book.inStock)
+      || (selectedStock === "out-of-stock" && !book.inStock);
+    if (!matchesStock) return false;
+
+    if (authorTokens.length === 0) return true;
+    const authorWords = book._search.authorFoldedWords;
+    return authorTokens.every((token) => authorWords.some((word) => word.includes(token)));
   });
 
   function findMatches(ignoreAccents, allowShortPrefix = false) {
-    const tokens = queryTokens.map((token) => ignoreAccents ? token.folded : token.raw);
-    const documents = searchDocuments.map((document) => ({
-      ...document,
-      words: ignoreAccents ? document.titleFoldedWords : document.titleRawWords,
-      compact: ignoreAccents ? document.titleFoldedCompact : document.titleRawCompact
-    }));
+    if (queryTokens.length === 0) return baseFilteredBooks;
+    const tokens = queryTokens.map((token) => (ignoreAccents ? token.folded : token.raw));
     const exactTokens = new Set(tokens.filter((token) =>
-      documents.some(({ words, compact }) =>
-        words.some((word) => word === token || (token.length >= 4 && word.includes(token)))
-        || (tokens.length === 1 && token.length >= 6 && compact.includes(token))
-      )
+      baseFilteredBooks.some((book) => {
+        const words = ignoreAccents ? book._search.titleFoldedWords : book._search.titleRawWords;
+        const compact = ignoreAccents ? book._search.titleFoldedCompact : book._search.titleRawCompact;
+        return words.some((word) => word === token || (token.length >= 4 && word.includes(token)))
+          || (tokens.length === 1 && token.length >= 6 && compact.includes(token));
+      })
     ));
 
-    return documents.filter(({ book, words, compact }) => {
-      const matchesCategory = category === "all"
-        || (category === "manga-lightnovel" && ["manga", "lightnovel"].includes(book.category))
-        || book.category === category;
-      const selectedEdition = editionFilter.value;
-      const matchesEdition = selectedEdition === "all" || book.edition.includes(selectedEdition);
-      const selectedStock = stockFilter.value;
-      const matchesStock = selectedStock === "all"
-        || (selectedStock === "in-stock" && book.inStock)
-        || (selectedStock === "out-of-stock" && !book.inStock);
-      const authorWords = normalizeText(book.author).split(/\s+/);
-      const matchesAuthor = authorTokens.every((token) =>
-        authorWords.some((word) => word.includes(token))
-      );
-      const matchesQuery = tokens.every((token) =>
+    return baseFilteredBooks.filter((book) => {
+      const words = ignoreAccents ? book._search.titleFoldedWords : book._search.titleRawWords;
+      const compact = ignoreAccents ? book._search.titleFoldedCompact : book._search.titleRawCompact;
+      return tokens.every((token) =>
         words.some((word) =>
           word === token
           || (token.length >= 4 && word.includes(token))
@@ -829,38 +891,42 @@ function filterAndSortBooks() {
         )
         || (tokens.length === 1 && token.length >= 6 && compact.includes(token))
       );
-      return matchesQuery && matchesCategory && matchesEdition && matchesStock && matchesAuthor;
-    }).map(({ book }) => book);
+    });
   }
 
   let matchingBooks = findMatches(false);
-  if (matchingBooks.length === 0) {
+  if (matchingBooks.length === 0 && queryTokens.length > 0) {
     matchingBooks = findMatches(true, true);
   }
   const matchingBookIds = new Set(matchingBooks.map((book) => book.id));
   const matchingGroups = catalogGroups.filter((group) =>
     group.books.some((book) => matchingBookIds.has(book.id))
   );
-  const minimumPrice = (group) => Math.min(...group.books.map((book) => book.price));
-  const maximumPrice = (group) => Math.max(...group.books.map((book) => book.price));
 
+  const sortBy = sortSelect.value;
   matchingGroups.sort((a, b) => {
-    if (sortSelect.value === "price-asc") return minimumPrice(a) - minimumPrice(b);
-    if (sortSelect.value === "price-desc") return maximumPrice(b) - maximumPrice(a);
-    if (sortSelect.value === "title-asc") return a.title.localeCompare(b.title, "vi");
+    if (sortBy === "price-asc") return a.minPrice - b.minPrice;
+    if (sortBy === "price-desc") return b.maxPrice - a.maxPrice;
+    if (sortBy === "title-asc") return a.title.localeCompare(b.title, "vi");
     return a.index - b.index;
   });
 
   const matchingGroupKeys = new Set(matchingGroups.map((group) => group.key));
-  const orderedGroups = [
-    ...matchingGroups,
-    ...catalogGroups.filter((group) => !matchingGroupKeys.has(group.key))
-  ];
-  orderedGroups.forEach((group) => {
-    const card = bookCards[catalogGroups.indexOf(group)];
-    bookGrid.appendChild(card);
-    card.hidden = !matchingGroupKeys.has(group.key);
+  const fragment = document.createDocumentFragment();
+  matchingGroups.forEach((group) => {
+    const card = groupCardsByKey.get(group.key);
+    if (!card) return;
+    card.hidden = false;
+    fragment.appendChild(card);
   });
+  catalogGroups.forEach((group) => {
+    if (matchingGroupKeys.has(group.key)) return;
+    const card = groupCardsByKey.get(group.key);
+    if (!card) return;
+    card.hidden = true;
+    fragment.appendChild(card);
+  });
+  bookGrid.replaceChildren(fragment);
 
   resultsCount.textContent = `Hiển thị ${matchingGroups.length}/${catalogGroups.length} truyện`;
   noResults.hidden = matchingGroups.length > 0;
@@ -911,7 +977,7 @@ function updateBookDetails() {
 
 function openBookDetails(group, trigger = null, selectedBookId = "") {
   stopFeaturedCarousel();
-  const card = bookCards[catalogGroups.indexOf(group)];
+  const card = groupCardsByKey.get(group.key);
   lastBookCardTrigger = trigger || card?.querySelector(".book-open-btn") || null;
   bookDetailsTitle.textContent = group.title;
   bookDetailsAuthor.textContent = `Tác giả: ${group.author || "Đang cập nhật"}`;
@@ -1013,8 +1079,9 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !bookDetailsBackdrop.hidden) closeBookDetails();
 });
 
-searchInput.addEventListener("input", filterAndSortBooks);
-authorSearchInput.addEventListener("input", filterAndSortBooks);
+const debouncedFilterAndSortBooks = debounce(filterAndSortBooks, 120);
+searchInput.addEventListener("input", debouncedFilterAndSortBooks);
+authorSearchInput.addEventListener("input", debouncedFilterAndSortBooks);
 homeSearchForm.addEventListener("submit", (event) => {
   event.preventDefault();
   searchInput.value = homeSearchInput.value.trim();
@@ -1404,26 +1471,43 @@ function renderBookImportPreview(rows, errors) {
   bookImportSubmitBtn.disabled = pendingBookImports.length === 0;
 }
 
-function downloadBookImportTemplate() {
-  if (!window.XLSX) throw new Error("Không tải được thư viện Excel. Hãy tải lại trang rồi thử lại.");
-  const worksheet = window.XLSX.utils.aoa_to_sheet([[
+async function downloadBookImportTemplate() {
+  const XLSX = await ensureSheetJsLoaded();
+  const worksheet = XLSX.utils.aoa_to_sheet([[
     "Tên sách", "Tác giả", "Nhà xuất bản", "Danh mục", "Giá (VNĐ)", "Phiên bản",
     "Chi tiết phiên bản", "Mô tả", "Còn hàng (TRUE/FALSE)"
   ]]);
   worksheet["!cols"] = [{ wch: 32 }, { wch: 22 }, { wch: 24 }, { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 32 }, { wch: 50 }, { wch: 22 }];
-  const workbook = window.XLSX.utils.book_new();
-  window.XLSX.utils.book_append_sheet(workbook, worksheet, "Danh sach truyen");
-  window.XLSX.writeFile(workbook, "mau-nhap-truyen.xlsx");
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Danh sach truyen");
+  XLSX.writeFile(workbook, "mau-nhap-truyen.xlsx");
+}
+
+function updateImagePreviewElement(previewElement, previousObjectUrl, imageUrl, isObjectUrl = false) {
+  if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+  previewElement.hidden = !imageUrl;
+  if (imageUrl) previewElement.src = imageUrl;
+  else previewElement.removeAttribute("src");
+  return isObjectUrl ? imageUrl : "";
+}
+
+function validateSelectedImageFile(file) {
+  if (!bookImageExtensions.has(file.type)) {
+    return "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
+  }
+  if (file.size === 0 || file.size > maxBookImageSize) {
+    return "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
+  }
+  return "";
 }
 
 function setBookImagePreview(imageUrl, isObjectUrl = false) {
-  if (bookImagePreviewObjectUrl) {
-    URL.revokeObjectURL(bookImagePreviewObjectUrl);
-  }
-  bookImagePreviewObjectUrl = isObjectUrl ? imageUrl : "";
-  bookImagePreview.hidden = !imageUrl;
-  if (imageUrl) bookImagePreview.src = imageUrl;
-  else bookImagePreview.removeAttribute("src");
+  bookImagePreviewObjectUrl = updateImagePreviewElement(
+    bookImagePreview,
+    bookImagePreviewObjectUrl,
+    imageUrl,
+    isObjectUrl
+  );
 }
 
 function setBookImageState(imageUrl = "") {
@@ -1441,19 +1525,12 @@ function handleBookImageChange() {
   const file = bookImageInput.files[0];
   if (!file) return;
 
-  if (!bookImageExtensions.has(file.type)) {
+  const errorMessage = validateSelectedImageFile(file);
+  if (errorMessage) {
     bookImageInput.value = "";
     selectedBookImage = null;
-    bookImageValidationError = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
-    bookImageStatus.textContent = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
-    setBookImagePreview(currentBookImageUrl);
-    return;
-  }
-  if (file.size === 0 || file.size > maxBookImageSize) {
-    bookImageInput.value = "";
-    selectedBookImage = null;
-    bookImageValidationError = "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
-    bookImageStatus.textContent = bookImageValidationError;
+    bookImageValidationError = errorMessage;
+    bookImageStatus.textContent = errorMessage;
     setBookImagePreview(currentBookImageUrl);
     return;
   }
@@ -1470,13 +1547,13 @@ function createStorageObjectId() {
     : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
-async function uploadBookImage(file) {
+async function uploadStorageImage(folder, file, invalidMessage) {
   const extension = bookImageExtensions.get(file.type);
   if (!extension || file.size === 0 || file.size > maxBookImageSize) {
-    throw new Error("Ảnh không hợp lệ hoặc dung lượng không nằm trong khoảng 1 byte đến 5 MB.");
+    throw new Error(invalidMessage);
   }
 
-  const path = `covers/${createStorageObjectId()}.${extension}`;
+  const path = `${folder}/${createStorageObjectId()}.${extension}`;
   const storage = supabaseClient.storage.from("book-covers");
   const { error } = await storage.upload(path, file, {
     cacheControl: "0",
@@ -1486,6 +1563,14 @@ async function uploadBookImage(file) {
   if (error) throw error;
   const { data } = storage.getPublicUrl(path);
   return { path, url: data.publicUrl };
+}
+
+function uploadBookImage(file) {
+  return uploadStorageImage(
+    "covers",
+    file,
+    "Ảnh không hợp lệ hoặc dung lượng không nằm trong khoảng 1 byte đến 5 MB."
+  );
 }
 
 function getBookCoverStoragePath(imageUrl) {
@@ -1507,19 +1592,21 @@ function setAdminBannerStatus(message, isError = false) {
 }
 
 function setAdminBannerImagePreview(imageUrl, isObjectUrl = false) {
-  if (bannerImagePreviewObjectUrl) URL.revokeObjectURL(bannerImagePreviewObjectUrl);
-  bannerImagePreviewObjectUrl = isObjectUrl ? imageUrl : "";
-  adminBannerImagePreview.hidden = !imageUrl;
-  if (imageUrl) adminBannerImagePreview.src = imageUrl;
-  else adminBannerImagePreview.removeAttribute("src");
+  bannerImagePreviewObjectUrl = updateImagePreviewElement(
+    adminBannerImagePreview,
+    bannerImagePreviewObjectUrl,
+    imageUrl,
+    isObjectUrl
+  );
 }
 
 function setAdminBannerArtworkImagePreview(imageUrl, isObjectUrl = false) {
-  if (bannerArtworkImagePreviewObjectUrl) URL.revokeObjectURL(bannerArtworkImagePreviewObjectUrl);
-  bannerArtworkImagePreviewObjectUrl = isObjectUrl ? imageUrl : "";
-  adminBannerArtworkImagePreview.hidden = !imageUrl;
-  if (imageUrl) adminBannerArtworkImagePreview.src = imageUrl;
-  else adminBannerArtworkImagePreview.removeAttribute("src");
+  bannerArtworkImagePreviewObjectUrl = updateImagePreviewElement(
+    adminBannerArtworkImagePreview,
+    bannerArtworkImagePreviewObjectUrl,
+    imageUrl,
+    isObjectUrl
+  );
 }
 
 function updateAdminBannerArtworkControls() {
@@ -1633,19 +1720,12 @@ function startEditingAdminBanner(banner) {
 function handleAdminBannerImageChange() {
   const file = adminBannerImageInput.files[0];
   if (!file) return;
-  if (!bookImageExtensions.has(file.type)) {
+  const errorMessage = validateSelectedImageFile(file);
+  if (errorMessage) {
     adminBannerImageInput.value = "";
     selectedBannerImage = null;
-    bannerImageValidationError = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
-    adminBannerImageStatus.textContent = bannerImageValidationError;
-    setAdminBannerImagePreview(currentBannerImageUrl);
-    return;
-  }
-  if (file.size === 0 || file.size > maxBookImageSize) {
-    adminBannerImageInput.value = "";
-    selectedBannerImage = null;
-    bannerImageValidationError = "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
-    adminBannerImageStatus.textContent = bannerImageValidationError;
+    bannerImageValidationError = errorMessage;
+    adminBannerImageStatus.textContent = errorMessage;
     setAdminBannerImagePreview(currentBannerImageUrl);
     return;
   }
@@ -1658,20 +1738,12 @@ function handleAdminBannerImageChange() {
 function handleAdminBannerArtworkImageChange() {
   const file = adminBannerArtworkImageInput.files[0];
   if (!file) return;
-  if (!bookImageExtensions.has(file.type)) {
+  const errorMessage = validateSelectedImageFile(file);
+  if (errorMessage) {
     adminBannerArtworkImageInput.value = "";
     selectedBannerArtworkImage = null;
-    bannerArtworkImageValidationError = "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.";
-    adminBannerArtworkImageStatus.textContent = bannerArtworkImageValidationError;
-    setAdminBannerArtworkImagePreview(currentBannerArtworkImageUrl);
-    updateAdminBannerArtworkControls();
-    return;
-  }
-  if (file.size === 0 || file.size > maxBookImageSize) {
-    adminBannerArtworkImageInput.value = "";
-    selectedBannerArtworkImage = null;
-    bannerArtworkImageValidationError = "Ảnh phải có dung lượng lớn hơn 0 và không vượt quá 5 MB.";
-    adminBannerArtworkImageStatus.textContent = bannerArtworkImageValidationError;
+    bannerArtworkImageValidationError = errorMessage;
+    adminBannerArtworkImageStatus.textContent = errorMessage;
     setAdminBannerArtworkImagePreview(currentBannerArtworkImageUrl);
     updateAdminBannerArtworkControls();
     return;
@@ -1683,21 +1755,12 @@ function handleAdminBannerArtworkImageChange() {
   updateAdminBannerArtworkControls();
 }
 
-async function uploadBannerImage(file) {
-  const extension = bookImageExtensions.get(file.type);
-  if (!extension || file.size === 0 || file.size > maxBookImageSize) {
-    throw new Error("Ảnh nền banner không hợp lệ hoặc dung lượng vượt quá 5 MB.");
-  }
-  const path = `banners/${createStorageObjectId()}.${extension}`;
-  const storage = supabaseClient.storage.from("book-covers");
-  const { error } = await storage.upload(path, file, {
-    cacheControl: "0",
-    contentType: file.type,
-    upsert: false
-  });
-  if (error) throw error;
-  const { data } = storage.getPublicUrl(path);
-  return { path, url: data.publicUrl };
+function uploadBannerImage(file) {
+  return uploadStorageImage(
+    "banners",
+    file,
+    "Ảnh nền banner không hợp lệ hoặc dung lượng vượt quá 5 MB."
+  );
 }
 
 async function removeBannerImage(imageUrl) {
@@ -1948,16 +2011,16 @@ async function submitAdminBanner(event) {
       : "Đang lưu banner..."
   );
   try {
-    let imageUrl = currentBannerImageUrl;
-    if (selectedBannerImage) {
-      uploadedImage = await uploadBannerImage(selectedBannerImage);
-      imageUrl = uploadedImage.url;
-    }
-    let artworkImageUrl = currentBannerArtworkImageUrl;
-    if (artworkType === "image" && selectedBannerArtworkImage) {
-      uploadedArtworkImage = await uploadBannerImage(selectedBannerArtworkImage);
-      artworkImageUrl = uploadedArtworkImage.url;
-    }
+    const [uploadedBg, uploadedArt] = await Promise.all([
+      selectedBannerImage ? uploadBannerImage(selectedBannerImage) : Promise.resolve(null),
+      artworkType === "image" && selectedBannerArtworkImage
+        ? uploadBannerImage(selectedBannerArtworkImage)
+        : Promise.resolve(null)
+    ]);
+    uploadedImage = uploadedBg;
+    uploadedArtworkImage = uploadedArt;
+    const imageUrl = uploadedImage ? uploadedImage.url : currentBannerImageUrl;
+    const artworkImageUrl = uploadedArtworkImage ? uploadedArtworkImage.url : currentBannerArtworkImageUrl;
     const banner = {
       id: existingId || `banner_${createStorageObjectId()}`,
       title,
@@ -2207,7 +2270,7 @@ async function deleteAdminSeries(group) {
 
 function renderAdminBookList(rows, seriesRows = null) {
   adminCatalogRows = rows;
-  adminSeriesRows = seriesRows || groupBooksBySeries(rows).map((group) => ({
+  adminSeriesRows = (seriesRows || groupBooksBySeries(rows).map((group) => ({
     id: group.key,
     series_key: group.key,
     title: group.title,
@@ -2216,7 +2279,24 @@ function renderAdminBookList(rows, seriesRows = null) {
     category: group.category,
     description: "",
     books: group.books
-  }));
+  }))).map((series) => {
+    const seriesBooks = rows.filter((book) => book.series_id
+      ? book.series_id === series.id
+      : normalizeText(getSeriesTitle(book.title) || book.title) === (series.series_key || series.id)
+    );
+    const searchText = normalizeText([
+      series.title,
+      series.author,
+      series.publisher,
+      series.id,
+      ...seriesBooks.map((book) => `${book.title} ${book.author} ${book.publisher} ${book.id}`)
+    ].join(" "));
+    return {
+      ...series,
+      _books: seriesBooks,
+      _searchText: searchText
+    };
+  });
   applyAdminBookFilters();
 }
 
@@ -2227,18 +2307,12 @@ function applyAdminBookFilters() {
   const visibility = adminBookVisibilityFilter.value;
   const stock = adminBookStockFilter.value;
   const groups = adminSeriesRows.map((series) => {
-    const seriesBooks = getAdminSeriesBooks(series.id);
+    const seriesBooks = series._books || getAdminSeriesBooks(series.id);
     const filteredBooks = seriesBooks.filter((book) =>
       (visibility === "all" || (visibility === "active" ? book.is_active : !book.is_active))
       && (stock === "all" || (stock === "in-stock" ? book.in_stock : !book.in_stock))
     );
-    const searchText = normalizeText([
-      series.title,
-      series.author,
-      series.publisher,
-      series.id,
-      ...seriesBooks.map((book) => `${book.title} ${book.author} ${book.publisher} ${book.id}`)
-    ].join(" "));
+    const searchText = series._searchText ?? "";
     const categoryMatches = category === "all"
       || series.category === category
       || seriesBooks.some((book) => book.category === category);
@@ -2441,6 +2515,7 @@ async function openAdminPanel() {
       setAdminMessage("Tài khoản này chưa được cấp quyền quản lý sách.", true);
       return;
     }
+    ensureSheetJsLoaded().catch(() => {});
     await refreshAdminCatalog();
     setAdminMessage("");
   } catch (error) {
@@ -2482,12 +2557,12 @@ async function previewBookImport(file) {
   if (!supabaseClient || !currentUser || currentUserIsAdmin !== true) {
     throw new Error("Bạn cần đăng nhập bằng tài khoản admin để nhập truyện.");
   }
-  if (!window.XLSX) throw new Error("Không tải được thư viện Excel. Hãy tải lại trang rồi thử lại.");
+  const XLSX = await ensureSheetJsLoaded();
 
-  const workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) throw new Error("File Excel không có trang tính.");
-  const sheetRows = window.XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
+  const sheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
     header: 1,
     defval: "",
     raw: true
@@ -2768,18 +2843,21 @@ document.addEventListener("keydown", (event) => {
   else if (!adminBannerBackdrop.hidden) closeAdminBannerPanel();
 });
 
-adminBookSearch.addEventListener("input", applyAdminBookFilters);
+adminBookSearch.addEventListener("input", debounce(applyAdminBookFilters, 120));
 adminBookCategoryFilter.addEventListener("change", applyAdminBookFilters);
 adminBookVisibilityFilter.addEventListener("change", applyAdminBookFilters);
 adminBookStockFilter.addEventListener("change", applyAdminBookFilters);
 
-downloadBookTemplateBtn.addEventListener("click", () => {
+downloadBookTemplateBtn.addEventListener("click", async () => {
+  downloadBookTemplateBtn.disabled = true;
   try {
-    downloadBookImportTemplate();
+    await downloadBookImportTemplate();
     setBookImportMessage("Đã tải mẫu Excel.");
   } catch (error) {
     console.error("Không thể tạo mẫu Excel:", error);
     setBookImportMessage(`Không thể tải mẫu Excel: ${error.message}`, true);
+  } finally {
+    downloadBookTemplateBtn.disabled = false;
   }
 });
 
@@ -2930,27 +3008,6 @@ bookAdminForm.addEventListener("submit", async (event) => {
   } finally {
     submitButton.disabled = false;
   }
-});
-
-bookGrid.addEventListener("click", (event) => {
-  const button = event.target.closest(".add-to-cart");
-  if (!button || button.disabled) return;
-
-  const id = button.closest(".book-card").dataset.id;
-  if ((cart.get(id) || 0) >= 99) {
-    window.alert("Mỗi sản phẩm có thể thêm tối đa 99 cuốn.");
-    return;
-  }
-  cart.set(id, (cart.get(id) || 0) + 1);
-  saveCart();
-  renderCart();
-  const title = booksById.get(id)?.title || button.closest(".book-card").querySelector("h3").textContent;
-  showAdminToast(`Đã thêm ${title} vào giỏ hàng.`);
-  const originalLabel = button.textContent;
-  button.textContent = "Đã thêm ✓";
-  window.setTimeout(() => {
-    button.textContent = originalLabel;
-  }, 1200);
 });
 
 cartItems.addEventListener("click", (event) => {
@@ -3233,6 +3290,12 @@ async function sendMessage(customText = null) {
 function sendQuickPrompt(promptText) {
   sendMessage(promptText);
 }
+
+quickPromptButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    sendQuickPrompt(btn.dataset.prompt || btn.textContent.trim());
+  });
+});
 
 sendBtn.addEventListener("click", () => sendMessage());
 userInput.addEventListener("keydown", (e) => {
